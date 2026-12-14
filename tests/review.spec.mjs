@@ -336,20 +336,28 @@ test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 
     chunked: expect.stringMatching(/^413 .*request body over 8388608 bytes/), me: 200, after: r.before });
 });
 
-// F4b checks which challenges survive. S1 measures actual disk growth including the reusable write-ahead log.
+// Codex · 2026-12-14T17:43:24Z. F4b proves the row cap. Measure growth per database and
+// write-ahead log so an idle Room checkpointing its WAL cannot hide a leak in Platform.
 test("S1 flood: 2,000 anonymous sign-in starts grow workerd storage by at most 8 MiB", async () => {
   test.setTimeout(120_000);
   const running = stackRunning(), store = storePath(running);
-  const du = ["du", "-sk", store];
+  const du = ["du", "-ak", store];
   const [cmd, ...args] = running ? ["docker", "exec", STACK_NAME, ...du] : du;
-  const sizeKiB = () => Number(execFileSync(cmd, args, { encoding: "utf8" }).trim().split(/\s/)[0]);
+  const sizesKiB = () => {
+    const listing = execFileSync(cmd, args, { encoding: "utf8" });
+    const files = new Map();
+    for (const [, size, file] of listing.matchAll(/^(\d+)[ \t]+(.+\.sqlite(?:-wal)?)$/gm)) files.set(file, Number(size));
+    if (!files.size) throw new Error(`no SQLite databases under ${store}`);
+    return files;
+  };
   const start = async () => {
     const res = await fetch(`${APP}/api/signin/options`, { method: "POST" });
     return res.status === 200 && !!(await res.json()).flow;
   };
-  const r = { store, beforeKiB: sizeKiB(), answered: 0 };
+  const before = sizesKiB();
+  const r = { store, beforeKiB: [...before.values()].reduce((sum, size) => sum + size, 0), answered: 0, addedKiB: 0 };
   for (let i = 0; i < 2000; i += 50) r.answered += (await Promise.all(Array.from({ length: 50 }, start))).filter(Boolean).length;
-  r.addedKiB = sizeKiB() - r.beforeKiB;
+  for (const [file, size] of sizesKiB()) r.addedKiB += Math.max(0, size - (before.get(file) ?? 0));
   save("S1-flood", r);
   expect(r.answered).toBe(2000);
   expect(r.beforeKiB).toBeGreaterThan(0);
