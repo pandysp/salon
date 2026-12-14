@@ -1,6 +1,36 @@
 // DoD 4: the bake-off shared list, ported to the SDK, as a room artifact.
 import { test, expect, webkit } from "@playwright/test";
-import { APP, uniq, publish, ownerApi, ownerContext, inviteGuest, frame, note, EVIDENCE } from "./support/env.mjs";
+import { APP, uniq, publish, ownerApi, ownerSession, tailnet, ownerContext, inviteGuest, frame, note, EVIDENCE } from "./support/env.mjs";
+
+// Codex · 2026-12-14T17:38:03Z. Followers reconnect only after the close handshake completes.
+test("room sockets finish closing from either side and preserve history across idle and reconnect", async () => {
+  const name = uniq("close");
+  await publish(name, "tests/fixtures/hello", "one");
+  const headers = { ...tailnet(), cookie: await ownerSession() };
+  const connect = async () => {
+    const ws = new WebSocket(`${APP.replace("https:", "wss:")}/api/rooms/${name}/app`, { headers });
+    const client = { ws, frames: [], closed: null };
+    ws.onmessage = (e) => client.frames.push(JSON.parse(e.data));
+    ws.onclose = (e) => { client.closed = { code: e.code, clean: e.wasClean }; };
+    await expect.poll(() => client.frames[0]?.type).toBe("history");
+    return client;
+  };
+  // Exercise an active room too. With hibernation, a newly opened socket could stall on close
+  // even when a socket which had already hibernated once would close promptly.
+  const active = await connect();
+  await publish(name, "tests/fixtures/hello", "two");
+  await expect.poll(() => active.closed).toEqual({ code: 4012, clean: true });
+  const first = await connect();
+  await new Promise((r) => setTimeout(r, 16_000)); // beyond workerd's 10 s idle threshold
+  first.ws.send(JSON.stringify({ type: "idle", text: "retained", from: "client" }));
+  await expect.poll(() => first.frames[1]).toMatchObject({ seq: 1, type: "idle", text: "retained", from: "owner" });
+  await publish(name, "tests/fixtures/hello", "three");
+  await expect.poll(() => first.closed).toEqual({ code: 4012, clean: true });
+  const second = await connect();
+  expect(second.frames[0].messages).toEqual([first.frames[1]]);
+  second.ws.close(1000, "done");
+  await expect.poll(() => second.closed).toEqual({ code: 1000, clean: true });
+});
 
 test("DoD 4: owner (WebKit) + guest (Chrome) share the list live (<= 1 s), reload keeps it, republish keeps it and swaps the version live", async ({ browser }) => {
   const name = uniq("list");

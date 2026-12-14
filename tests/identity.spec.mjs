@@ -31,7 +31,7 @@ test("tailnet owner signs in without a login; the header alone is not identity a
 test("a public request with a forged Tailscale-User-Login is not the owner and reaches no owner action", async ({ browser }) => {
   const name = uniq("forge");
   await publish(name, "artifacts/shared-list", "f1");
-  const forged = { "tailscale-user-login": OWNER_LOGIN, "tailscale-user-name": "Andy" };
+  const forged = { "tailscale-user-login": OWNER_LOGIN, "tailscale-user-name": OWNER_NAME };
   // a browser on the public internet that sets the header itself, and tries the owner sign-in
   const pc = await browser.newContext({ extraHTTPHeaders: forged }), p = await pc.newPage();
   await p.goto(APP + "/signin");
@@ -62,8 +62,8 @@ test("a public request with a forged Tailscale-User-Login is not the owner and r
   results.ownerCookieViaFunnel = await fetch(APP + `/api/artifacts/${name}/sharing`, { method: "POST", headers: { cookie: await ownerSession(), origin: APP, "content-type": "application/json" }, body: '{"mode":"link"}' }).then((r) => r.status);
   expect(results.ownerCookieViaFunnel).toBe(403);
   expect((await ownerApi(`/api/artifacts/${name}`)).body).toMatchObject({ sharing: "private", current_version: 1 }); // nothing changed
-  // defence in depth inside the Worker: even if a forged login reached celld, the Funnel marker that tailscale sets on public
-  // traffic keeps the sign-in from minting a session (direct to celld, bypassing the proxy)
+  // defence in depth inside the Worker: even if a forged login reached workerd, the Funnel marker that tailscale sets on public
+  // traffic keeps the sign-in from minting a session (direct to workerd, bypassing the proxy)
   results.forgedWithFunnelMarker = await new Promise((resolve, reject) => {
     const q = http.request({ host: "127.0.0.1", port: UPSTREAM_PORT, path: "/api/signin/owner", method: "POST",
       headers: { host: new URL(APP).host, origin: APP, ...forged, "tailscale-funnel-request": "?1" } }, (r) => { let d = ""; r.on("data", (c) => (d += c)); r.on("end", () => resolve({ status: r.statusCode, body: d })); });
@@ -72,7 +72,7 @@ test("a public request with a forged Tailscale-User-Login is not the owner and r
   expect(results.forgedWithFunnelMarker.status).toBe(403);
 });
 
-test("cross-origin requests from Andy's own browser are refused (CSRF, cross-site WebSocket, login CSRF)", async () => {
+test("cross-origin requests from the owner's own browser are refused (CSRF, cross-site WebSocket, login CSRF)", async () => {
   const name = uniq("csrf");
   await publish(name, "artifacts/shared-list", "c1");
   const cookie = await ownerSession();
@@ -173,6 +173,54 @@ test("guest registers a passkey from an invite, signs in again later; invalid an
   expect(results.signinAgain.id).toBe(gme.id);
   await p3.screenshot({ path: `${EVIDENCE}/dod2-guest-signed-in-again.png` });
   await c3.close();
+});
+
+// Codex · 2026-12-14T17:35:05Z. Hold the signed response past workerd's idle eviction.
+test("passkey sign-in survives idle and rejects a replay", async ({ browser }) => {
+  const name = uniq("idle-passkey");
+  await publish(name, "artifacts/shared-list", "v1");
+  await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "invited" });
+  const { ctx, page } = await inviteGuest(browser, name, "Guest");
+  const meFromPage = () => page.evaluate(() => fetch("/api/me").then(r => r.json()));
+  try {
+    const guest = await meFromPage();
+    expect(guest.kind).toBe("guest");
+    await page.getByTestId("signout").click();
+    await page.waitForURL(APP + "/");
+    await page.goto(APP + "/signin");
+    expect((await meFromPage()).kind).toBe("public");
+    const verify = APP + "/api/signin/verify";
+    await page.route(verify, async route => {
+      await new Promise(resolve => setTimeout(resolve, 16_000));
+      await route.continue();
+    }, { times: 1 });
+    const started = Date.now(), verified = page.waitForResponse(verify);
+    await page.getByTestId("signin").click();
+    const response = await verified;
+    expect(Date.now() - started).toBeGreaterThan(15_000);
+    expect(response.status()).toBe(200);
+    await page.waitForURL(APP + "/");
+    expect((await meFromPage()).id).toBe(guest.id);
+    const replay = await ctx.request.post(verify, { data: response.request().postDataJSON() });
+    expect(replay.status()).toBe(400);
+    expect(await replay.json()).toMatchObject({ error: "sign-in attempt expired, try again" });
+  } finally { await ctx.close(); }
+});
+
+// Even a failed attempt must consume the challenge.
+test("concurrent passkey attempts can use a challenge only once", async () => {
+  const options = await fetch(APP + "/api/signin/options", { method: "POST" });
+  expect(options.status).toBe(200);
+  const { flow } = await options.json();
+  const attempt = async () => {
+    const res = await fetch(APP + "/api/signin/verify", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ flow, response: { id: "unknown" } }),
+    });
+    return [res.status, (await res.json()).error];
+  };
+  expect((await Promise.all([attempt(), attempt()])).sort()).toEqual([
+    [400, "sign-in attempt expired, try again"], [401, "unknown passkey"],
+  ]);
 });
 
 test("sharing: private, invited and link are enforced; artifact files need the current path token", async ({ browser }) => {

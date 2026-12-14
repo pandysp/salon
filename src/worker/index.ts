@@ -95,13 +95,14 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     try {
-      // Compare hosts, not origins: tailscale serve terminates TLS and proxies plain http to celld (serve.go keeps Host and sets
+      // Compare hosts, not origins: tailscale serve terminates TLS and proxies plain http to workerd (serve.go keeps Host and sets
       // X-Forwarded-Proto), so req.url says http:// while the configured origins say https://.
       if (url.host === new URL(env.CONTENT_ORIGIN).host) return await content(req, env, url);
       if (url.host === new URL(env.APP_ORIGIN).host) return await app(req, env, url);
       return new Response(`unknown host ${url.host}`, { status: 421, headers: COMMON });
     } catch (e: any) {
-      if (e instanceof UserError || e?.status) return json({ error: e.message }, e.status ?? 400);
+      const status = UserError.statusOf(e); // Codex · 2026-12-14T17:35:50Z
+      if (status !== undefined) return json({ error: e.message }, status);
       console.log(`error ${req.method} ${url.pathname}: ${e?.stack ?? e}`);
       return json({ error: "internal error" }, 500);
     }

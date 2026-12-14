@@ -1,8 +1,7 @@
 // The one way a route reads a request body.
-// celld's isolate heap is ~400 MB (far below the container's limit): one buffered 150 MB body (req.json()) killed the platform
-// for everyone. So the body is read as a stream and cut at MAX_BODY_BYTES, whether it declares Content-Length or comes chunked.
+// Bound memory while reading the stream, even for chunked bodies without Content-Length. Codex · 2026-12-14T17:36:27Z
 // 8 MB: the largest real publish (artifacts/shared-list) is ~73 KB of JSON; a room holds at most 1 MB.
-import { UserError } from "./platform";
+import { UserError } from "./errors";
 
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const tooLarge = () => new UserError(413, `request body over ${MAX_BODY_BYTES} bytes`);

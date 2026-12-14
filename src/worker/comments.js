@@ -10,6 +10,7 @@
 //
 // The gate (spec): only comments whose `from` is the owner (unless sent with forPi: false), or that the owner forwarded, reach pi, by push and by get_comments
 // alike. agentItems() is that gate; both paths call it, nothing else decides what pi sees.
+import { UserError } from "./errors.ts"; // Codex · 2026-12-14T17:35:50Z
 export const MAX_TEXT = 4000;
 
 const who = (from) => (from === "owner" ? "owner" : from === "agent" ? "agent" : "guest"); // only these hold a writing socket (R10)
@@ -19,7 +20,7 @@ const ref = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 // Returns the message to store (only the known fields) or throws an Error with status 400 saying why it is refused.
 export function checkComment(from, msg, messages) {
   const by = who(from);
-  const refuse = (why) => { throw Object.assign(new Error(`comments: ${why}`), { status: 400 }); }; // a refusal, like UserError (no import: the shell bundles this file)
+  const refuse = (why) => { throw new UserError(400, `comments: ${why}`); };
   const all = new Map(messages.filter((m) => m.type === "comment").map((m) => [m.id, m]));
   switch (msg.type) {
     case "comment":

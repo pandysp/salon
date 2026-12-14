@@ -3,11 +3,26 @@
 // not copied. Part 2: one test per guard that the review's attacks do not reach (needed for its negative control).
 // The proof that each fix is what makes its test pass: tests/negative-controls.sh (one control per guard).
 import { test, expect } from "@playwright/test";
-import { APP, CONTENT, STACK_NAME, ROOT, stackRunning, stackRestarts, uniq, publish, ownerApi, agentApi, ownerSession, ownerContext, inviteGuest, authenticator, tailnet, frame, note, EVIDENCE, openShare, openComments } from "./support/env.mjs";
+import { APP, CONTENT, STACK_NAME, storePath, stackRunning, stackRestarts, uniq, publish, ownerApi, agentApi, ownerSession, ownerContext, inviteGuest, authenticator, tailnet, frame, note, EVIDENCE, openShare, openComments } from "./support/env.mjs";
 import path from "node:path";
 import { mcpClient } from "./support/pi-harness.mjs";
 import https from "node:https"; // B1 (pre-Funnel review): raw Content-Length vs chunked bodies
 import { execFileSync } from "node:child_process";
+
+// Codex · 2026-12-14T17:35:05Z. Check both Platform and Room RPC.
+test("RPC refusals keep their HTTP status or MCP tool error, including the original message", async () => {
+  const name = uniq("refusal");
+  expect.soft(await ownerApi(`/api/artifacts/${name}`)).toEqual({ status: 404, body: { error: "no such artifact" } });
+  const call = (tool, args) => agentApi("/api/mcp", {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: { name, ...args } },
+  });
+  const refusal = (text) => ({
+    status: 200, body: { jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text }] } },
+  });
+  expect.soft(await call("publish_artifact", { manifest: {}, files: {} })).toEqual(refusal("a bundle needs index.html"));
+  await publish(name, "tests/fixtures/hello", "RPC refusals");
+  expect(await call("resolve_comment", { comment: "missing" })).toEqual(refusal("comments: no comment missing visible to pi"));
+});
 
 // adapted: results go to the untracked run evidence (tests/support/env.mjs note())
 const save = (finding, r) => note(`review-${finding}.json`, r);
@@ -104,7 +119,7 @@ test("F4: a room cannot grow without limit: the cap holds across reconnects (1 M
   expect(r.flood.storedMessages).toBeGreaterThan(10); // the guest's writes did land: the room filled up to the cap
   expect(r.flood.storedMessages).toBeLessThan(190);
   expect(r.flood.historyFrameBytes).toBeLessThanOrEqual(1024 * 1024); // the review measured 11.4 MB
-  // adapted: the per-socket close codes are recorded, not asserted: celld closes a refused socket at once, and a client still
+  // adapted: the per-socket close codes are recorded, not asserted: the room closes a refused socket at once, and a client still
   // sending megabytes then loses the close frame (1006) or sees none; what counts is what the room stored
   save("F4-bounded-storage", r);
   await guest.ctx.close();
@@ -214,7 +229,7 @@ test("invite race (hardening): four registrations on one invite at once: exactly
 test("cookieOf (the final review's first F5 fix, R9): only a cookie named exactly __Host-session after \"; \" is the session", async () => {
   const r = {}, sid = (await ownerSession()).split("=")[1];
   const me = (cookie) => fetch(`${APP}/api/me`, { headers: { cookie, ...tailnet() } }).then((x) => x.json()).then((x) => x.kind);
-  // a tab stands in for the review's Unicode spaces (celld 0.6.3 drops non-ASCII headers, a tab reaches the Worker)
+  // use an ASCII tab to test whitespace handling without relying on non-ASCII header support
   r.tabBeforeName = await me(`pref=1;\t__Host-session=${sid}`);
   r.plain = await me(`__Host-session=${sid}`);
   r.afterOther = await me(`pref=1; __Host-session=${sid}`);
@@ -223,7 +238,7 @@ test("cookieOf (the final review's first F5 fix, R9): only a cookie named exactl
   save("cookieOf", r);
 });
 
-test("R2 owner link read (lead's decision): Andy copies the live link again without ending it; the agent and Funnel traffic never see it", async ({ browser }) => {
+test("R2 owner link read: the owner copies the live link again without ending it; the agent and Funnel traffic never see it", async ({ browser }) => {
   const name = uniq("r2"), r = {};
   await publish(name, "tests/fixtures/hello", "v1");
   const url = (await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "link" })).body.url;
@@ -243,7 +258,7 @@ test("R2 owner link read (lead's decision): Andy copies the live link again with
   save("R2-owner-link-read", r);
 });
 
-test("R10 link view only (Andy's spec): link visitors (no grant) get a read-only socket and no tools, also with a spoofed x-room-from or a guest session for another page; invited guests keep writing", async ({ browser }) => {
+test("R10 link view only: link visitors (no grant) get a read-only socket and no tools, also with a spoofed x-room-from or a guest session for another page; invited guests keep writing", async ({ browser }) => {
   const name = uniq("r10"), other = uniq("r10o"), r = {};
   await publish(name, "tests/fixtures/evil", "v1"); // only for its manifest: one owner tool
   // its owner query makes v1 wait for the owner's approval (T6, chunk 3); approve it so guests and link visitors see it (merged
@@ -262,14 +277,14 @@ test("R10 link view only (Andy's spec): link visitors (no grant) get a read-only
   r.spoofed = (await sock(`${room}?k=${k}`, { "x-room-from": "owner" }, [{ type: "x", text: "spoofed owner" }], 3000)).closed;
   r.guestWithoutGrant = (await sock(`${room}?k=${k}`, await cookie(elsewhere), [{ type: "x", text: "from Bo" }], 3000)).closed;
   r.invitedGuest = (await sock(`${room}?k=${k}`, await cookie(invited), [{ type: "x", text: "from Ina" }], 1000)).closed; // null: still open
-  await sock(room, owner, [{ type: "x", text: "from Andy" }], 1000); // control: the owner writes too
+  await sock(room, owner, [{ type: "x", text: "from the owner" }], 1000); // control: the owner writes too
   const tool = async (t, headers = {}) => fetch(`${APP}/api/tools/${name}/${t}?k=${k}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" }).then(async (x) => `${x.status} ${(await x.json()).error}`);
   r.tools = { visitorOwner: await tool("owner_query"), guestWithoutGrantOwner: await tool("owner_query", await cookie(elsewhere)) };
   // only this test's messages (type "x"): the evil fixture also writes while Ina's browser shows the page, as her
   r.stored = (await sock(`${room}?k=${k}`, {}, [], 1000)).frames[0].messages.filter((m) => m.type === "x").map((m) => `${m.from === "owner" ? "owner" : m.from.slice(0, 2)}: ${m.text}`);
   expect(r).toEqual({ linkVisitor: { history: "history", closed: 4003 }, spoofed: 4003, guestWithoutGrant: 4003, invitedGuest: null,
     tools: { visitorOwner: "403 view_only", guestWithoutGrantOwner: "403 view_only" },
-    stored: ["g:: from Ina", "owner: from Andy"] });
+    stored: ["g:: from Ina", "owner: from the owner"] });
   // the page learns it from viewer.kind ("link", no identity) and can hide its inputs; the invited guest stays a guest, and a
   // signed-in guest without a grant is a link visitor too (no name for the page)
   const pageViewer = async (page) => { const f = page.frames().find((x) => x.url().startsWith(CONTENT)); return f.evaluate(async () => (await window.artifact.ready).viewer); };
@@ -284,10 +299,7 @@ test("R10 link view only (Andy's spec): link visitors (no grant) get a read-only
 
 // ---------------- pre-Funnel review ----------------
 
-// B1 as a test. One anonymous POST of 200 MB (the crash point was ~150 MB) killed celld (V8 heap OOM) and
-// with it the container. Passes when both forms of the body (Content-Length and chunked) get the platform's own 413, which a
-// crashed celld cannot send (the proxy says 502), and a Docker stack's container never restarted (up.sh restarts it now, so
-// liveness alone would hide a crash).
+// B1 checks the Worker's own rejection in both upload modes. A container restart could otherwise hide a crash.
 test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 and the platform stays up", async () => {
   test.setTimeout(180_000);
   const u = new URL(APP), MB = 200, chunk = "A".repeat(1 << 20), head = '{"flow":"x","response":"', tail = '"}';
@@ -324,21 +336,24 @@ test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 
     chunked: expect.stringMatching(/^413 .*request body over 8388608 bytes/), me: 200, after: r.before });
 });
 
-// S1: the reviewer's signin-flood.mjs, smaller. Every SQLite transaction leaves a celld log file (.ltx) that celld kept forever,
-// and each anonymous POST /api/signin/options wrote one: 20,000 calls added 1,526 files and ~200 MB. Pending ceremonies now
-// live in memory, so a flood writes nothing. Passes when 2,000 calls add no log file. Docker stack: the container's volume;
-// native celld (negative controls): app/.celld.
-test("S1 flood: 2,000 anonymous sign-in starts add no celld log file (pending ceremonies stay in memory)", async () => {
+// F4b checks which challenges survive. S1 measures actual disk growth including the reusable write-ahead log.
+test("S1 flood: 2,000 anonymous sign-in starts grow workerd storage by at most 8 MiB", async () => {
   test.setTimeout(120_000);
-  const running = stackRunning();
-  const ltx = () => Number((running ? execFileSync("docker", ["exec", STACK_NAME, "sh", "-c", "find /app/.celld -name '*.ltx' | wc -l"], { encoding: "utf8" })
-    : execFileSync("sh", ["-c", "find app/.celld -name '*.ltx' | wc -l"], { cwd: ROOT, encoding: "utf8" })).trim());
-  const start = () => fetch(`${APP}/api/signin/options`, { method: "POST" }).then((x) => x.status);
-  const r = { where: running ? `docker volume of ${STACK_NAME}` : "app/.celld", before: ltx(), answered: 0 };
-  for (let i = 0; i < 2000; i += 50) r.answered += (await Promise.all(Array.from({ length: 50 }, start))).filter((s) => s === 200).length;
-  r.added = ltx() - r.before;
+  const running = stackRunning(), store = storePath(running);
+  const du = ["du", "-sk", store];
+  const [cmd, ...args] = running ? ["docker", "exec", STACK_NAME, ...du] : du;
+  const sizeKiB = () => Number(execFileSync(cmd, args, { encoding: "utf8" }).trim().split(/\s/)[0]);
+  const start = async () => {
+    const res = await fetch(`${APP}/api/signin/options`, { method: "POST" });
+    return res.status === 200 && !!(await res.json()).flow;
+  };
+  const r = { store, beforeKiB: sizeKiB(), answered: 0 };
+  for (let i = 0; i < 2000; i += 50) r.answered += (await Promise.all(Array.from({ length: 50 }, start))).filter(Boolean).length;
+  r.addedKiB = sizeKiB() - r.beforeKiB;
   save("S1-flood", r);
-  expect(r).toMatchObject({ answered: 2000, added: 0 });
+  expect(r.answered).toBe(2000);
+  expect(r.beforeKiB).toBeGreaterThan(0);
+  expect(r.addedKiB).toBeLessThanOrEqual(8 * 1024);
 });
 
 // ---------------- R11: "link visitors may write to the room" (the owner, for the stage poll) ----------------
@@ -434,7 +449,7 @@ test("R11 link visitors write: off = read-only (R10, no cookie); on = one id per
   save("R11-link-visitors-write", r);
 });
 
-test("R11 poll in the browser: Andy's switch in the owner panel; visitors vote from their own browsers and see each other's votes live; the page shows buttons only while canWrite", async ({ browser }) => {
+test("R11 poll in the browser: the switch in the owner panel; visitors vote from their own browsers and see each other's votes live; the page shows buttons only while canWrite", async ({ browser }) => {
   const name = uniq("r11p"), r = {};
   await publish(name, "tests/fixtures/poll", "v1");
   const oc = await ownerContext(browser), op = await oc.newPage();

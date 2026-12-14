@@ -79,9 +79,8 @@ export async function mcp(req: Request, env: Env): Promise<Response> {
         const r = await call(env, m.params?.name, m.params?.arguments ?? {});
         return ok({ content: [{ type: "text", text: JSON.stringify(r) }] });
       } catch (e: any) {
-        // a refusal (UserError) becomes a tool error; anything else is a bug: 500, loudly. Across DO RPC (Platform, Room) celld
-        // 0.6.3 delivers a plain Error that keeps `status` but not the class, hence the same two checks as index.ts.
-        if (!(e instanceof UserError) && !e?.status) throw e;
+        // Only a declared refusal may expose its message as a tool error. Codex · 2026-12-14T17:35:50Z
+        if (UserError.statusOf(e) === undefined) throw e;
         return ok({ isError: true, content: [{ type: "text", text: String(e.message) }] });
       }
   }

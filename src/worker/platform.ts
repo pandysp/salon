@@ -4,6 +4,7 @@
 // Rooms live in their own objects (room.js); this object only calls them for seq / rollback / versionChanged.
 // Every method is an RPC method called by the Worker after it has checked who is asking (index.ts); nothing here trusts input
 // from an artifact.
+import { UserError } from "./errors"; // Codex · 2026-12-14T17:35:50Z
 import { DurableObject } from "cloudflare:workers";
 import { loadServers, gatewayFetch, seal, unseal, provider, callMcp, authorize, EgressDenied, type ServerConfig, type ConnState } from "./tools";
 import {
@@ -34,18 +35,12 @@ export const rand = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 const sha256 = async (s: string) => b64u(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
-export class UserError extends Error { constructor(public status: number, msg: string) { super(msg); } }
+export { UserError };
 // the owner's display name in every text the UI and MCP show (env OWNER_NAME, default "Owner")
 export const ownerName = (env: { OWNER_NAME?: string }) => env.OWNER_NAME?.trim() || "Owner";
 
 export class Platform extends DurableObject<any> {
   #key: Promise<CryptoKey> | null = null;
-  // Pending passkey ceremonies (sign-in and invite registration), flow -> challenge. In memory, not SQLite: anyone can start a
-  // sign-in, and every SQLite transaction leaves a celld log file (.ltx), so an anonymous flood filled the disk at ~28 MB/s
-  // (pre-Funnel review S1). This object stays loaded: celld evicts idle objects only with
-  // CELLD_IDLE_EVICT_S ("Idle-cell eviction age (disabled unless set)", celld 0.6.3 --help), which no stack sets. A restart ends
-  // the ceremonies in progress ("try again"). Map order = insertion order, so the first key is the oldest.
-  #challenges = new Map<string, { kind: "register" | "signin"; challenge: string; invite: string | null; user_id: string | null; expires_at: number }>();
   constructor(ctx: DurableObjectState, env: any) {
     super(ctx, env);
     const s = ctx.storage.sql;
@@ -53,7 +48,8 @@ export class Platform extends DurableObject<any> {
       "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, guest_id TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, transports TEXT, created_at INTEGER NOT NULL)",
-      "DROP TABLE IF EXISTS challenges", // pending ceremonies live in memory now (#challenges; pre-Funnel review S1)
+      // A guest may still be answering a passkey prompt when workerd evicts the idle Platform. Codex · 2026-12-14T17:36:42Z
+      "CREATE TABLE IF NOT EXISTS challenges (flow TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL, challenge TEXT NOT NULL, invite TEXT, user_id TEXT, expires_at INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS invites (token_hash TEXT PRIMARY KEY, artifact TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_by TEXT, used_at INTEGER)",
       // subject: "owner" (minted by the tailnet sign-in route) or "g:<guest id>" (passkey)
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, subject TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
@@ -181,19 +177,17 @@ export class Platform extends DurableObject<any> {
     });
     return { flow: this.#newChallenge("register", options.challenge, i.token_hash, userId), options };
   }
-  // Anyone can start a sign-in (no identity needed), so memory must not grow with the number of calls (review F4b): of the
-  // pending ceremonies only the newest MAX_CHALLENGES stay. A flood can then end other people's ceremonies in progress
-  // ("sign-in attempt expired, try again"), but only while it lasts, and it writes nothing to disk (S1).
+  // Anonymous starts share one bound with invites. Purge expired rows first, then evict in insertion order even on a clock tie.
   #newChallenge(kind: "register" | "signin", challenge: string, invite: string | null = null, userId: string | null = null) {
-    const flow = rand(16);
-    if (this.#challenges.size >= MAX_CHALLENGES) this.#challenges.delete(this.#challenges.keys().next().value!);
-    this.#challenges.set(flow, { kind, challenge, invite, user_id: userId, expires_at: Date.now() + CHALLENGE_TTL });
+    const flow = rand(16), now = Date.now();
+    this.#sql("DELETE FROM challenges WHERE expires_at <= ?", now);
+    this.#sql("DELETE FROM challenges WHERE rowid IN (SELECT rowid FROM challenges ORDER BY rowid DESC LIMIT -1 OFFSET ?)", MAX_CHALLENGES - 1);
+    this.#sql("INSERT INTO challenges (flow, kind, challenge, invite, user_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)", flow, kind, challenge, invite, userId, now + CHALLENGE_TTL);
     return flow;
   }
   #takeChallenge(flow: string, kind: string) { // single use: taken even when it turns out wrong or expired
-    const c = this.#challenges.get(String(flow));
-    this.#challenges.delete(String(flow));
-    if (c?.kind !== kind || c.expires_at < Date.now()) throw new UserError(400, "sign-in attempt expired, try again");
+    const c = this.#one("DELETE FROM challenges WHERE flow = ? RETURNING *", String(flow));
+    if (c?.kind !== kind || c.expires_at <= Date.now()) throw new UserError(400, "sign-in attempt expired, try again");
     return c;
   }
   async registerVerify(token: string, flow: string, response: any, name: string) {

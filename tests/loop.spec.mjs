@@ -1,6 +1,5 @@
-// DoD 7, deterministic half: the real bridge
-// extension (loaded by tests/support/pi-harness.mjs, no model: the test plays pi), the MCP endpoint through the official SDK
-// client, and the shell in Chrome.
+// Codex · 2026-12-14T17:38:03Z
+// DoD 7 uses the real bridge extension (tests/support/pi-harness.mjs), MCP client and shell. The test plays pi.
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -29,7 +28,7 @@ const agentSocket = async (name) => {
   return { frames, close: () => ws.close() };
 };
 
-test("DoD 7: pi publishes, Andy comments, pi republishes/replies/resolves live; guest comments wait for Andy's forward; offline comments replay", async ({ browser }) => {
+test("DoD 7: pi publishes, the owner comments, pi republishes/replies/resolves live; guest comments wait for the owner's forward; offline comments replay", async ({ browser }) => {
   const name = uniq("loop"), t = {}, stateFile = path.join(WORK, `${name}.state.json`), src = path.join(WORK, name);
   fs.mkdirSync(WORK, { recursive: true });
   fs.cpSync(path.join(ROOT, "tests/fixtures/hello"), src, { recursive: true });
@@ -64,32 +63,32 @@ test("DoD 7: pi publishes, Andy comments, pi republishes/replies/resolves live; 
   await expect.poll(() => pi.statuses.at(-1)).toMatch(/following/); // the bridge's socket is up
   t.comment = Date.now();
   await openComments(owner); // shell restyle: panel collapsed by default
-  await owner.getByTestId("comment-input").fill("make the heading say Hello Andy");
+  await owner.getByTestId("comment-input").fill("make the heading say Hello Reader");
   await owner.getByTestId("comment-send").click();
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(1);
   t.commentToPi = pi.messages[0].at - t.comment;
   const m1 = pi.messages[0];
   expect(m1.opts).toEqual({ deliverAs: "followUp" });
-  expect(m1.text).toContain(`"make the heading say Hello Andy"`);
+  expect(m1.text).toContain(`"make the heading say Hello Reader"`);
   expect(m1.text).toContain("by the owner (on v1)");
   const cid = /comment (\S+) by the owner/.exec(m1.text)[1];
   // comment states: The owner sees that pi has it until pi replies
   const th = owner.locator(`[data-testid="thread"][data-id="${cid}"]`);
-  await expect(th.getByTestId("comment")).toHaveText(`${OWNER_NAME} make the heading say Hello Andy`); // who(): the configured name
+  await expect(th.getByTestId("comment")).toHaveText(`${OWNER_NAME} make the heading say Hello Reader`); // who(): the configured name
   await expect(th.getByTestId("thread-working")).toBeVisible();
   await expect(th.getByTestId("thread-working")).toHaveText("pi is working…");
   await owner.screenshot({ path: `${EVIDENCE}/comment-states-working.png` });
   expect(JSON.parse(fs.readFileSync(stateFile, "utf8"))).toStrictEqual({ [PI_ORIGIN]: { [name]: 1 } }); // delivered seq saved
 
   // ---- 3. pi edits the source, republishes, replies, resolves (via MCP); the open viewer updates without a reload ----
-  fs.writeFileSync(path.join(src, "main.jsx"), fs.readFileSync(path.join(src, "main.jsx"), "utf8").replace("Hello World", "Hello Andy"));
+  fs.writeFileSync(path.join(src, "main.jsx"), fs.readFileSync(path.join(src, "main.jsx"), "utf8").replace("Hello World", "Hello Reader"));
   t.republish = Date.now();
   expect((await pi.publish(name, path.relative(ROOT, src))).version).toBe(2);
-  await expect(O.getByTestId("heading")).toHaveText("Hello Andy");
+  await expect(O.getByTestId("heading")).toHaveText("Hello Reader");
   t.republishToViewer = Date.now() - t.republish;
-  expect((await mcp.tool("get_comments", { name })).map((c) => [c.id, c.text, c.from, c.version, c.resolved])).toStrictEqual([[cid, "make the heading say Hello Andy", "owner", 1, false]]);
-  await mcp.tool("reply_comment", { name, comment: cid, text: "Changed the heading to Hello Andy and republished as v2." });
-  await expect(th.getByTestId("thread-reply")).toHaveText("pi Changed the heading to Hello Andy and republished as v2.");
+  expect((await mcp.tool("get_comments", { name })).map((c) => [c.id, c.text, c.from, c.version, c.resolved])).toStrictEqual([[cid, "make the heading say Hello Reader", "owner", 1, false]]);
+  await mcp.tool("reply_comment", { name, comment: cid, text: "Changed the heading to Hello Reader and republished as v2." });
+  await expect(th.getByTestId("thread-reply")).toHaveText("pi Changed the heading to Hello Reader and republished as v2.");
   await expect(th.getByTestId("thread-working")).toHaveCount(0); // pi's reply ends the working state (before any resolve)
   await expect(th).toBeVisible(); // replied but open: still in the main list
   await owner.screenshot({ path: `${EVIDENCE}/comment-states-replied.png` });
@@ -145,7 +144,7 @@ test("DoD 7: pi publishes, Andy comments, pi republishes/replies/resolves live; 
     resolveRefused: await mcp.tool("resolve_comment", { name, comment: gid }).then(() => "accepted", (e) => e.message),
   };
   piSocket.close();
-  expect(gate).toStrictEqual({ pushed: 1, getComments: [cid], agentSocketOnConnect: [[cid, "make the heading say Hello Andy", "owner"]], agentSocketLeaks: 0,
+  expect(gate).toStrictEqual({ pushed: 1, getComments: [cid], agentSocketOnConnect: [[cid, "make the heading say Hello Reader", "owner"]], agentSocketLeaks: 0,
     replyRefused: `comments: no comment ${gid} visible to pi`, resolveRefused: `comments: no comment ${gid} visible to pi` });
   // the room's rules, on raw sockets: only the owner forwards; only pi replies/resolves; nobody re-uses an id
   const rules = {
@@ -184,7 +183,7 @@ test("DoD 7: pi publishes, Andy comments, pi republishes/replies/resolves live; 
   const resumed = await startBridge({ entries: pi.entries, stateFile });
   await expect.poll(() => resumed.messages.length, { timeout: 5000 }).toBe(1);
   expect(resumed.messages[0].text).toContain(`"OFFLINE: add a subtitle"`);
-  expect(resumed.messages[0].text).not.toContain("Hello Andy"); // already delivered ones are not replayed
+  expect(resumed.messages[0].text).not.toContain("Hello Reader"); // already delivered ones are not replayed
   expect(resumed.messages[0].text).not.toContain("GUEST");
   const offId = /comment (\S+) by the owner/.exec(resumed.messages[0].text)[1];
   await mcp.tool("resolve_comment", { name, comment: offId });
