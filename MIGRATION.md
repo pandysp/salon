@@ -1,4 +1,4 @@
-<!-- Codex · 2026-12-14T18:09Z -->
+<!-- Codex · 2026-12-14T18:20Z -->
 # Move an existing Salon to workerd
 
 Use this once for a **single-node Docker installation** of Salon on celld 0.6.3, Linux arm64.
@@ -75,6 +75,13 @@ Keep the old volume and image until you accept this result.
 After confirming that no replacement app is running, restore its restart policy with
 `docker update --restart=unless-stopped "$app"` and run `docker start "$app"`.
 Leave the failed destination out of service. Inspect it before explicitly retiring it.
+
+**If the transfer succeeded but startup failed**, inspect `docker ps -a` and the error from
+`scripts/up.sh`. The old container may already have been removed. If a replacement exists,
+check `docker logs "$app"` and its mounts. Fix the startup problem and repeat
+`scripts/up.sh "$mode"` with the verified new volume. Do not repeat the forward transfer or
+restart the old writer. A failed readiness check alone cannot tell you whether the new app
+served a request.
 
 **If workerd has accepted traffic**, its database is authoritative. Simply reopening the old
 volume can lose comments or restore access someone revoked. Stop writes and transfer back
