@@ -26,6 +26,8 @@ nc() { # name file perl-substitution test-file test-grep
   else echo "[$name] NOT a clean failure (rc=$rc) -> the test does not prove this guard"; FAILS=1; fi
   git checkout -q -- "$file" || exit 1
 }
+# Codex · 2026-12-14T17:44Z. A guest who already has the comments room open loses it on revocation.
+nc revoke-comments src/worker/platform.ts 's/\["app:", "comments:"\]\.map/["app:"].map/' tests/room.spec.mjs "making a page private"
 nc content-csp   src/worker/index.ts   's/"content-security-policy": CONTENT_CSP\(env\) //' tests/isolation.spec.mjs "DoD 3"
 nc shell-frame-src src/worker/index.ts 's/frame-src \$\{env.CONTENT_ORIGIN\};/frame-src *;/' tests/isolation.spec.mjs "DoD 3"
 nc origin-check  src/worker/index.ts   's/const bad = foreignOrigin\(req, env\);/const bad = null;/' tests/identity.spec.mjs "CSRF"

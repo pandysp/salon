@@ -281,9 +281,8 @@ export class Platform extends DurableObject<any> {
     const warning = mode !== "private" && ownerTools.length > 0
       ? `This page runs queries with YOUR accounts (${ownerTools.join(", ")}). Your invited guests see their results; link visitors don't.` : null; // the tool rule (R10): only owner and granted guests run tools
     this.event("sharing", name, "owner", { mode, ...(warning ? { warning } : {}), ...(a.link_write === 1 && !linkWrite ? { link_write: { from: true, to: false } } : {}) });
-    // every open app socket reconnects and is decided again: a revoked link visitor loses the live room, a writing visitor its
-    // write right (R11)
-    await this.env.ROOM.getByName("app:" + name).versionChanged();
+    // Codex · 2026-12-14T17:44Z. Both channels must recheck access when the owner changes sharing.
+    await Promise.all(["app:", "comments:"].map(prefix => this.env.ROOM.getByName(prefix + name).versionChanged()));
     return { sharing: mode, link_token: mode === "link" ? link : null, warning, link_write: linkWrite };
   }
   listFor(viewer: { kind: string; guestId?: string }) {

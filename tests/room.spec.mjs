@@ -2,6 +2,31 @@
 import { test, expect, webkit } from "@playwright/test";
 import { APP, uniq, publish, ownerApi, ownerSession, tailnet, ownerContext, inviteGuest, frame, note, EVIDENCE } from "./support/env.mjs";
 
+// Codex · 2026-12-14T17:43Z. Every live connection must be reauthorized after a change to sharing.
+test("making a page private disconnects both guest rooms", async ({ browser }) => {
+  const name = uniq("unshare");
+  await publish(name, "tests/fixtures/hello", "one");
+  await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "invited" });
+  const guest = await inviteGuest(browser, name, "Guest");
+  const cookie = (await guest.ctx.cookies(APP)).map(c => c.name + "=" + c.value).join("; ");
+  const clients = ["app", "comments"].map(kind => {
+    const ws = new WebSocket(`${APP.replace("https:", "wss:")}/api/rooms/${name}/${kind}`, { headers: { cookie } });
+    const client = { ws, ready: false, code: null };
+    ws.onmessage = e => { client.ready = JSON.parse(e.data).type === "history"; };
+    ws.onclose = e => { client.code = e.code; };
+    return client;
+  });
+  try {
+    await expect.poll(() => clients.every(c => c.ready)).toBe(true);
+    expect((await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "private" })).status).toBe(200);
+    await expect.poll(() => clients.map(c => c.code)).toEqual([4012, 4012]);
+    expect((await guest.ctx.request.get(APP + "/api/view/" + name)).status()).toBe(404);
+  } finally {
+    for (const { ws } of clients) ws.close();
+    await guest.ctx.close();
+  }
+});
+
 // Codex · 2026-12-14T17:38:03Z. Followers reconnect only after the close handshake completes.
 test("room sockets finish closing from either side and preserve history across idle and reconnect", async () => {
   const name = uniq("close");
