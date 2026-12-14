@@ -1,6 +1,5 @@
 // worker.js is built by `npm run build` (scripts/build.mjs).
-// APP_ORIGIN, CONTENT_ORIGIN and OWNER_LOGINS come from .dev.vars beside this file (written by infra/entrypoint.sh from the
-// container environment, or by hand for a native run).
+// Codex · 2026-12-14T17:41:00Z. Startup loads Worker bindings through workerd --env-file.
 {
   "name": "artifacts-platform",
   "main": "worker.js",

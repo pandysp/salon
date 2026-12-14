@@ -1,21 +1,34 @@
 #!/bin/sh
-# copied from the spike-infra-v1 entrypoint and changed:
-# ROLE=app     : (tailscaled if TAILSCALE=1) + celld on 0.0.0.0:8080 (reachable by artifacts-usercontent on the private
-#                docker network; the host sees it only if up.sh publishes a port, which only local mode does)
-# ROLE=content : tailscaled only; its serve/funnel proxies to http://artifacts-app:8080 (one platform Worker, one data volume)
-# Config (APP_ORIGIN, CONTENT_ORIGIN, OWNER_LOGINS, AGENT_TOKEN) comes from the container env and is written to /app/.dev.vars for celld.
-# Chunk 3: MCP_SERVERS from the mounted config /run/config/mcp.json, TOKEN_KEY from the mounted
-# secret file /run/secrets/token-key. /app/.dev.vars is in the container layer, not in the data volume (/app/.celld).
-set -e
+# Codex · 2026-12-14T17:41:00Z. Tailscale terminates TLS and preserves Host for both origins.
+set -eu
+umask 077
 TS="tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock"
 mkdir -p /var/run/tailscale
 if [ "$ROLE" = content ]; then exec $TS; fi
 [ "$ROLE" = app ] || { echo "ROLE must be app or content" >&2; exit 1; }
-: "${APP_ORIGIN:?}" "${CONTENT_ORIGIN:?}" "${OWNER_LOGINS:?}" "${AGENT_TOKEN:?}"
-umask 077
-[ -s /run/config/mcp.json ] && [ -s /run/secrets/token-key ] || { echo "mount /run/config/mcp.json and /run/secrets/token-key (scripts/up.sh does)" >&2; exit 1; }
-# OWNER_NAME (optional, the owner's display name; the worker defaults to "Owner")
-printf 'APP_ORIGIN=%s\nCONTENT_ORIGIN=%s\nOWNER_LOGINS=%s\nOWNER_NAME=%s\nAGENT_TOKEN=%s\nMCP_SERVERS=%s\nTOKEN_KEY=%s\n' "$APP_ORIGIN" "$CONTENT_ORIGIN" "$OWNER_LOGINS" "${OWNER_NAME:-}" "$AGENT_TOKEN" \
-  "$(tr -d '\n' < /run/config/mcp.json)" "$(tr -d '\n' < /run/secrets/token-key)" > /app/.dev.vars
-if [ "${TAILSCALE:-0}" = 1 ]; then $TS & fi
-exec celld dev /app --host 0.0.0.0 --port 8080 --no-watch --logs
+policy=${STORE_POLICY:?missing store policy}
+if [ "$policy" = fresh ] && [ -s /var/lib/tailscale/tailscaled.state ]; then policy=resume; fi
+sh /check-store.sh /app/.workerd "$policy"
+
+# Keep credentials off the image, command line, Docker environment and persistent volumes.
+# Only the declared Worker bindings enter --env-file. Mount /run/salon as tmpfs.
+vars=/run/salon/workerd.env
+sh /worker-env.sh /run/config/worker.env /run/config/mcp.json /run/secrets/token-key "$vars"
+
+# Codex · 2026-12-14T17:41:00Z. Cap'n Proto uses --directory-path for the same store as --data-dir.
+case "${GATEWAY_LOOKUP:-}" in
+  "") ;;
+  fixtures) gateway=$(awk '$2 ~ /[.]localtest[.]me$/ && $1 ~ /^[0-9.]+$/ {print $1; exit}' /etc/hosts) ;;
+  host.docker.internal|gateway.docker.internal)
+    gateway=$(getent ahostsv4 "$GATEWAY_LOOKUP" | awk 'NR == 1 {print $1}') ;;
+  *) echo "unexpected workerd gateway" >&2; exit 1 ;;
+esac
+if [ -n "${GATEWAY_LOOKUP:-}" ]; then
+  [ -n "$gateway" ] || { echo "missing Docker host-gateway mapping" >&2; exit 1; }
+  sed "s|HOST_GATEWAY_CIDR|$gateway/32|g" /app/runtime.template > /app/runtime.capnp
+  set -- /app/runtime.capnp --directory-path do-storage=/app/.workerd
+else
+  set -- /app/wrangler.jsonc --data-dir /app/.workerd
+fi
+if [ "$TAILSCALE" = 1 ]; then $TS & fi
+exec workerd serve "$@" --socket-addr 'http=0.0.0.0:8080' --env-file "$vars"

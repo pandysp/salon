@@ -1,26 +1,30 @@
 #!/bin/bash
 # Negative controls: for each security guard, patch it out of the
 # source, rebuild, run only the test that guards it and require that test to FAIL; save its output to
-# .run/evidence/negative-controls/<name>.txt; restore the source. Ends with a clean rebuild. Native celld only (scripts/dev.sh).
-# Usage: CELLD=<celld binary> tests/negative-controls.sh [name ...]   (no names = all)
+# .run/evidence/negative-controls/<name>.txt; restore the source. Ends with a clean rebuild.
+# Codex · 2026-12-14T17:41:00Z. WORKERD=<native binary> tests/negative-controls.sh [name ...] (default: all)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=${CORE_EVIDENCE_DIR:-.run/evidence}/negative-controls; mkdir -p $OUT
 git diff --quiet -- src || { echo "src/ has uncommitted changes; commit first (this script restores src/ with git checkout)" >&2; exit 1; }
+: "${WORKERD:?set WORKERD to a native workerd 1.20261211.1 binary}"
+mkdir -p .run
+controls=$(mktemp -d "$PWD/.run/negative-controls.XXXXXXXX") || exit 1
 FAILS=0
 ONLY=" $* "
 nc() { # name file perl-substitution test-file test-grep
   local name=$1 file=$2 sub=$3 spec=$4 grep=$5
   [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]] && return
-  perl -0pi -e "\$n = ($sub); END { exit(\$n ? 0 : 3) }" "$file" || { echo "[$name] PATCH DID NOT APPLY" | tee $OUT/$name.txt; FAILS=1; git checkout -q -- src; return; }
-  scripts/dev.sh >/dev/null || { echo "[$name] build/start failed"; FAILS=1; git checkout -q -- src; return; }
+  perl -0pi -e "\$n = ($sub); END { exit(\$n ? 0 : 3) }" "$file" || { echo "[$name] PATCH DID NOT APPLY" | tee $OUT/$name.txt; FAILS=1; git checkout -q -- "$file"; return; }
+  local -x CORE_NATIVE_DATA_DIR=$controls/store
+  scripts/dev.sh stop && rm -rf "$controls/store" && scripts/dev.sh >/dev/null || { echo "[$name] build/start failed"; FAILS=1; git checkout -q -- "$file"; return; }
   { echo "# negative control '$name': $file patched with: $sub"; echo "# expected: $spec -g \"$grep\" FAILS"; git diff -U0 -- src | sed 's/^/# /'; } > $OUT/$name.txt
   npx playwright test "$spec" --project core -g "$grep" >> $OUT/$name.txt 2>&1; local rc=$?
   echo "exit $rc" >> $OUT/$name.txt
   if [ $rc -ne 0 ] && grep -q '✘' $OUT/$name.txt && grep -qE '^\s+1 failed' $OUT/$name.txt; then
     echo "[$name] fails without the guard (as required): $(grep -v '^\s*at ' $OUT/$name.txt | grep -m1 -A3 -E '^\s+Error:' | tr -s ' \n' ' ' | cut -c1-220)"
   else echo "[$name] NOT a clean failure (rc=$rc) -> the test does not prove this guard"; FAILS=1; fi
-  git checkout -q -- src
+  git checkout -q -- "$file" || exit 1
 }
 nc content-csp   src/worker/index.ts   's/"content-security-policy": CONTENT_CSP\(env\) //' tests/isolation.spec.mjs "DoD 3"
 nc shell-frame-src src/worker/index.ts 's/frame-src \$\{env.CONTENT_ORIGIN\};/frame-src *;/' tests/isolation.spec.mjs "DoD 3"
@@ -36,9 +40,10 @@ nc link-owner-only src/worker/index.ts 's/return json\(viewer\.kind === "owner" 
 nc cap-bound-to-token src/worker/platform.ts 's/\{ return a\.link_token \?\? ""; \}/{ return ""; }/' tests/review.spec.mjs "F3:"
 nc room-cap src/worker/room.js 's/if \(this\.#size\(\) \+ utf8\(body\) \+ utf8\(from\) \+ 64 > MAX_ROOM_BYTES\)/if (false)/' tests/review.spec.mjs "F4:"
 nc room-cap-rollback src/worker/room.js 's/if \(after > MAX_ROOM_BYTES\) throw/if (false) throw/' tests/review.spec.mjs "F4 rollback"
-nc challenge-cap src/worker/platform.ts 's/    if \(this\.#challenges\.size >= MAX_CHALLENGES\) this\.#challenges\.delete\(this\.#challenges\.keys\(\)\.next\(\)\.value!\);\n//' tests/review.spec.mjs "F4b eviction"  # the Map's eviction (S1 moved it out of SQLite)
-# S1: an anonymous call must not write to disk; the control puts one SQLite write back into every new ceremony
-nc challenges-in-memory src/worker/platform.ts 's/(this\.#challenges\.set\(flow, .*?\);\n)/$1    this.#sql("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", "last-flow", flow);\n/' tests/review.spec.mjs "S1 flood"
+nc challenge-cap src/worker/platform.ts 's/MAX_CHALLENGES - 1/MAX_CHALLENGES/' tests/review.spec.mjs "F4b eviction"
+nc challenge-idle src/worker/platform.ts 's/(CREATE TABLE IF NOT EXISTS challenges [^\n]+\n)/$1      "DELETE FROM challenges",\n/' tests/identity.spec.mjs "passkey sign-in survives idle"
+nc challenge-once src/worker/platform.ts 's/DELETE FROM challenges WHERE flow = \? RETURNING \*/SELECT * FROM challenges WHERE flow = ?/' tests/identity.spec.mjs "concurrent passkey attempts"
+nc challenge-growth src/worker/platform.ts 's/(this\.#sql\("INSERT INTO challenges [^\n]+\n)/$1    this.#sql("INSERT INTO meta (k,v) VALUES (?,zeroblob(8192))", flow);\n/' tests/review.spec.mjs "S1 flood"
 # P2: without the cap a configured server's answer is read whole again (500 MB had Docker kill the container)
 nc response-cap src/worker/tools.ts 's/if \(n > MAX_RESPONSE_BYTES\) ctl\.error/if (false) ctl.error/' tests/tools.spec.mjs "P2 response cap"
 # M1: without the deadline a hanging server holds the request (and its connection's queue) until the test times out
@@ -46,11 +51,11 @@ nc request-timeout src/worker/tools.ts 's/, AbortSignal\.timeout\(REQUEST_TIMEOU
 nc return-same-origin src/shell/main.jsx 's/const u = URL\.parse\(.*?\);\n\s*location\.href = u\?\.origin === location\.origin \? u\.href : "\/";/const b = new URLSearchParams(location.search).get("return"); location.href = b && b.startsWith("\/") && !b.startsWith("\/\/") ? b : "\/";/s' tests/review.spec.mjs "F6:"  # back to the prefix check
 nc document-dest-svg src/worker/index.ts 's/, "image\/svg\+xml": "image" \}/ }/' tests/review.spec.mjs "F8 SVG"  # HTML only, as the review proposed: the SVG bypass
 nc document-dest-html src/worker/index.ts 's/\{ "text\/html": "iframe", /{ /' tests/review.spec.mjs "F8:"
-# invite race: celld 0.6.3 runs these requests one at a time, so the race is simulated by also undoing #invite()'s used_by check
+# Also undo the earlier used_by check so a serialized request can exercise the claim guard.
 nc invite-claim src/worker/platform.ts 's/if \(i\.used_by\) throw/if (false) throw/ && s/    if \(!this\.#sql\("UPDATE invites (.*?) RETURNING token_hash", (.*?)\)\.length\)\n      throw new UserError\(410, "This invite link has already been used\."\);\n/    this.#sql("UPDATE invites $1", $2);\n/s' tests/review.spec.mjs "invite race"
 nc cookie-strict src/worker/index.ts 's/\(\?:\^\|; \?\)/(?:^|;\\\\s*)/' tests/review.spec.mjs "cookieOf"  # back to the loose \s*
 # link visitors view only (R10): the read-only socket, the dropped client header, the tool gate
-nc view-only-socket src/worker/room.js 's/    if \(ws\.deserializeAttachment\(\)\.from === null\) \{ ws\.close\(4003, "view only"\); return; \}\n//' tests/review.spec.mjs "R10 link view only"
+nc view-only-socket src/worker/room.js 's/    if \(session\.from === null\) \{ this\.#close\(ws, 4003, "view only"\); return; \}\n//' tests/review.spec.mjs "R10 link view only"
 nc room-from-header src/worker/index.ts 's/    headers\.delete\("x-room-from"\);\n//' tests/review.spec.mjs "R10 link view only"
 nc view-only-tools src/worker/index.ts 's/    if \(!acc\.write\) return json\(\{ ok: false, error: "view_only"/    if (false) return json({ ok: false, error: "view_only"/' tests/review.spec.mjs "R10 link view only"
 nc write-needs-grant src/worker/platform.ts 's/const write = owner \|\| \(granted && a\.sharing !== "private"\);/const write = viewer.kind !== "public";/' tests/review.spec.mjs "R10 link view only"  # read-only by kind: a guest without a grant would write
@@ -76,7 +81,7 @@ nc invite-single-use src/worker/platform.ts 's/if \(i\.used_by\) throw/if (false
 nc gate-filter src/worker/comments.js 's/\.filter\(\(t\) => t\.from === "owner" \|\| t\.forwarded\)/.filter(() => true)/' tests/loop.spec.mjs "DoD 7"
 nc gate-for-pi src/worker/comments.js 's/\(t\.from === "owner" && t\.forPi\)/t.from === "owner"/' tests/pins.spec.mjs "pin agent toggle"  # the owner's "Send to agent" box
 nc gate-socket src/worker/room.js 's/kind === "comments" && from === "agent" \? agentItems\(all\) : all/all/' tests/loop.spec.mjs "DoD 7"
-nc gate-on-append src/worker/room.js 's/peer\.deserializeAttachment\(\)\?\.from === "agent" \? agentFrame : JSON\.stringify\(stored\)/JSON.stringify(stored)/' tests/loop.spec.mjs "DoD 7"
+nc gate-on-append src/worker/room.js 's/session\.from === "agent" \? agentFrame : JSON\.stringify\(stored\)/JSON.stringify(stored)/' tests/loop.spec.mjs "DoD 7"
 nc comment-rules src/worker/room.js 's/if \(kind === "comments"\) msg = checkComment/if (false) msg = checkComment/' tests/loop.spec.mjs "DoD 7"
 nc forward-owner-only src/worker/comments.js 's/      if \(by !== "owner"\) refuse\("only the owner forwards comments to pi"\);\n//' tests/loop.spec.mjs "DoD 7"
 nc pi-sees-only-its-threads src/worker/comments.js 's/      if \(!t\) refuse\(`no comment \$\{msg\.comment\} visible to pi`\);\n//' tests/loop.spec.mjs "DoD 7"
@@ -91,7 +96,7 @@ nc egress-allowlist src/worker/tools.ts 's/if \(!server\.origins\.includes\(url\
 # integration: the tool rule (invited guests keep tools on a link page) and DoD 6 (personal or shared)
 nc tools-keep-on-link src/worker/platform.ts 's/const write = owner \|\| \(granted && a\.sharing !== "private"\);/const write = owner || (granted \&\& a.sharing === "invited");/' tests/tools.spec.mjs "use case A"  # the old invited-only viewerTools rule
 nc personal-no-room-writes src/worker/index.ts 's/acc\.roomWrite && !personal\(acc\.manifest\) : acc\.write;/acc.roomWrite : acc.write;/' tests/tools.spec.mjs "personal or shared"
-nc version-closes-sockets src/worker/room.js 's/  versionChanged\(\) \{ for \(const ws of this\.ctx\.getWebSockets\(\)\) ws\.close\(4012, "version changed"\); \}/  versionChanged() {}/' tests/tools.spec.mjs "personal or shared"
+nc version-closes-sockets src/worker/room.js 's/  versionChanged\(\) \{ for \(const ws of this\.#peers\.keys\(\)\) this\.#close\(ws, 4012, "version changed"\); \}/  versionChanged() {}/' tests/tools.spec.mjs "personal or shared"
 # R11 "link visitors may write to the room": one per new guard
 nc link-write-owner-only src/worker/index.ts 's/    need\("owner"\);\n(    \/\/ the approval gate)/$1/' tests/review.spec.mjs "R11 switch"  # the agent could flip it
 nc link-write-needs-link src/worker/platform.ts 's/    if \(on && a\.sharing !== "link"\) throw[^\n]*\n//' tests/review.spec.mjs "R11 switch"
@@ -102,5 +107,6 @@ nc sharing-closes-sockets src/worker/platform.ts 's/(write right \(R11[^\n]*\n) 
 nc visitor-from-hash src/worker/index.ts 's/b64u\(await sha\(c\)\)\.slice\(0, 22\)/c/' tests/review.spec.mjs "R11 link visitors write"  # from = the cookie itself
 nc visitor-cookie-only-when-on src/worker/index.ts 's/!acc\.write && acc\.roomWrite && !VISITOR_RE/!acc.write \&\& !VISITOR_RE/' tests/review.spec.mjs "R11 link visitors write"
 nc visitor-personal src/worker/index.ts 's/acc\.roomWrite && !personal\(acc\.manifest\) : acc\.write;/acc.roomWrite : acc.write;/' tests/review.spec.mjs "R11 link visitors write"
-scripts/dev.sh >/dev/null && echo "restored: clean build running"
+scripts/dev.sh stop && rm -rf "$controls" && scripts/dev.sh >/dev/null || exit 1
+echo "restored: clean build running"
 exit $FAILS

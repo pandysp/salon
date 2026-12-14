@@ -5,23 +5,15 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { grepData } from "./support/scan-store.mjs"; // Codex · 2026-12-14T17:43Z
 import { test, expect } from "@playwright/test";
-import { APP, ROOT, EVIDENCE, STACK_NAME, stackRunning, stackRestarts, MCP_SERVERS, uniq, publish, bundle, ownerApi, agentApi, ownerContext, inviteGuest, frame, note, openShare } from "./support/env.mjs";
+import { APP, EVIDENCE, stackRestarts, MCP_SERVERS, uniq, publish, bundle, ownerApi, agentApi, ownerContext, inviteGuest, frame, note, openShare } from "./support/env.mjs";
 
 const mcpLog = (server) => fs.readFileSync(path.join(EVIDENCE, `mcp-${server}-calls.jsonl`), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 const events = async (name) => (await ownerApi(`/api/events?artifact=${name}`)).body;
 // a tool call from a page, the way the shell makes it (same origin, cookie)
 const callFrom = (page, name, tool, args = {}) => page.evaluate(([n, t, a]) => fetch(`/api/tools/${n}/${t}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) })
   .then(async (r) => ({ status: r.status, body: await r.json() })), [name, tool, args]);
-
-// files in the platform's data (the container's volume, or app/.celld for a native celld) containing any of the needles
-function grepData(needles) {
-  const running = stackRunning();
-  const [cmd, args] = running ? ["docker", ["exec", "-i", `${STACK_NAME}`, "grep", "-rlaF", "-f", "-", "/app/.celld"]] : ["grep", ["-rlaF", "-f", "-", path.join(ROOT, "app/.celld")]];
-  try { return { where: running ? `docker volume of ${STACK_NAME}` : "app/.celld", files: execFileSync(cmd, args, { input: needles.join("\n") + "\n", encoding: "utf8" }).split("\n").filter(Boolean) }; }
-  catch (e) { if (e.status === 1) return { where: running ? `docker volume of ${STACK_NAME}` : "app/.celld", files: [] }; throw e; } // grep: 1 = no match
-}
 
 // sign in at the test OAuth server's own login page (the shell sent the browser there) and come back to the artifact
 async function connectItems(page, user, name) {
@@ -309,8 +301,7 @@ test("egress: the platform contacts only the origins of Andy's MCP config, even 
 
 // P2 (pre-Funnel review): review/big-mcp-response.mjs as a test. A configured server
 // answered with 500 MB of JSON while the owner connected, and Docker killed the container (OOM). Passes when the platform cuts
-// the answer at its cap and says so (502 naming the cap), stays up, and a Docker stack's container did not restart. celld still
-// reads the rest off the connection and drops it (src/worker/tools.ts).
+// the answer at its cap and says so (502 naming the cap), stays up, and a Docker stack's container did not restart.
 test("P2 response cap: a configured server's 500 MB answer is cut at 16 MiB (502), and the platform stays up", async () => {
   test.setTimeout(120_000);
   const rogueUrl = new URL(MCP_SERVERS.rogue.url), MB = 500, chunk = "A".repeat(1 << 20);

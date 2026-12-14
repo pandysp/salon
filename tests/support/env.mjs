@@ -10,12 +10,14 @@ export const UPSTREAM_PORT = Number(process.env.CORE_UPSTREAM_PORT ?? 8341);
 export const TAILNET_PORT = PROXY_PORT + 2; // the test proxy's "every client is a tailnet device" door, for pi and its bridge
 // chunk 3: the local container's name, the isolation test's canary, and the stack's MCP servers
 export const STACK_NAME = process.env.CORE_STACK_NAME ?? "artifacts-local-app";
-// the stack runs in its Docker container (else: native celld, e.g. tests/negative-controls.sh; a stopped container of the same name
+// the stack runs in its Docker container (else: native workerd, e.g. tests/negative-controls.sh; a stopped container of the same name
 // can sit beside it). One copy for tools.spec and review.spec
 export const stackRunning = () => { try { return execFileSync("docker", ["inspect", "-f", "{{.State.Running}}", STACK_NAME], { encoding: "utf8" }).trim() === "true"; } catch { return false; } };
-export const stackRestarts = () => (stackRunning() ? execFileSync("docker", ["inspect", "-f", "{{.RestartCount}}", STACK_NAME], { encoding: "utf8" }).trim() : "no running container (native celld)");
+export const stackRestarts = () => (stackRunning() ? execFileSync("docker", ["inspect", "-f", "{{.RestartCount}}", STACK_NAME], { encoding: "utf8" }).trim() : "no running container (native workerd)");
 export const CANARY_PORT = PROXY_PORT + 4; // port layout: scripts/local-env.sh
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+// Codex · 2026-12-14T17:41:00Z. Use the same path for durability and encryption checks.
+export const storePath = (container = stackRunning()) => container ? "/app/.workerd" : path.resolve(ROOT, process.env.CORE_NATIVE_DATA_DIR ?? "app/.workerd");
 // the stack's config as scripts/local-env.sh renders it for this CORE_PROXY_PORT (the one renderer; it writes .run/local-<port>.env
 // and .mcp.json and prints nothing else on stdout).
 const [envFile, mcpFile] = execFileSync("bash", ["-c", ". scripts/local-env.sh && echo $LOCAL_ENV && echo $MCP_CONFIG"],

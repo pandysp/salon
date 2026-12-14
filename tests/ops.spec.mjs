@@ -1,8 +1,9 @@
-// DoD 1, local half: scripts/up.sh, down.sh, status.sh are idempotent and
-// data survives down.sh && up.sh (local container stack). Runs last (project "ops"): it restarts the stack.
-import { execFileSync } from "node:child_process";
+// Codex · 2026-12-14T17:41:00Z. Check migration guards and already-issued sessions and links.
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
-import { APP, ROOT, uniq, publish, ownerApi, ownerContext, frame, note } from "./support/env.mjs";
+import { APP, ROOT, STACK_NAME, storePath, uniq, publish, ownerApi, ownerContext, frame, note } from "./support/env.mjs";
 
 const container = () => execFileSync("docker", ["inspect", "-f", "{{.Id}} {{.Created}} {{.State.StartedAt}} {{.State.Status}}", process.env.CORE_STACK_NAME ?? "artifacts-local-app"], { encoding: "utf8" }).trim();
 const run = (script) => {
@@ -12,16 +13,36 @@ const run = (script) => {
 };
 test.setTimeout(300_000);
 
+test("workerd refuses an unverified, empty or malformed replacement store", async ({}, info) => {
+  const dir = info.outputPath("store"), ns = path.join(dir, "artifacts-platform-Platform");
+  fs.mkdirSync(dir, { recursive: true });
+  const check = (policy) => spawnSync("sh", [path.join(ROOT, "scripts/check-store.sh"), dir, policy], { encoding: "utf8" });
+  expect(check("fresh").status).toBe(0);
+  expect(check("resume").status).toBe(1);
+  expect(check("migrated").stderr).toContain("legacy celld data");
+  fs.mkdirSync(ns);
+  fs.writeFileSync(path.join(ns, "metadata.sqlite"), "metadata only");
+  expect(check("resume").stderr).toContain("unverified workerd volume");
+  fs.writeFileSync(path.join(dir, ".salon-migrated"), "");
+  expect(check("migrated").status).toBe(1);
+  fs.writeFileSync(path.join(ns, "abc.sqlite"), "SQLite format 3\0");
+  expect(check("migrated").status).toBe(1);
+  expect(check("fresh").status).toBe(1); // even an explicit fresh launch respects an existing migration marker
+  execFileSync("docker", ["exec", STACK_NAME, "sh", "/check-store.sh", storePath(true), "resume"]);
+});
+
 test("DoD 1 (local): up/down/status idempotent, data survives down && up", async ({ browser }) => {
   const log = {};
   const name = uniq("ops");
   await publish(name, "artifacts/shared-list", "ops v1");
+  const link = (await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "link" })).body.url;
   const oc = await ownerContext(browser), p = await oc.newPage();
   await p.goto(`${APP}/v/${name}`);
   await frame(p).getByTestId("new-item-input").fill("survives restarts");
   await frame(p).getByTestId("new-item-input").press("Enter");
   await expect(frame(p).getByTestId("item-title")).toHaveText(["survives restarts"]);
-  await oc.close();
+  const oldContentUrl = await p.getByTestId("artifact-frame").getAttribute("src");
+  await p.close(); // keep the browser's cookie, close the room socket before draining the server
 
   log.up1 = run("up.sh"); log.c1 = container();
   log.up2 = run("up.sh"); log.c2 = container();             // up twice: both succeed, each re-creates the container
@@ -39,12 +60,18 @@ test("DoD 1 (local): up/down/status idempotent, data survives down && up", async
   for (const c of [log.c1, log.c2, log.c3]) expect(c.endsWith(" running")).toBe(true);
   expect(log.unreachableWhileDown).not.toBe(200);
 
-  const oc2 = await ownerContext(browser), p2 = await oc2.newPage();
+  const p2 = await oc.newPage();
   await p2.goto(`${APP}/v/${name}`);
+  expect(await p2.evaluate(() => fetch("/api/me").then(r => r.json()).then(me => me.kind))).toBe("owner");
+  expect((await fetch(oldContentUrl, { headers: { "sec-fetch-dest": "iframe" } })).status).toBe(200);
   await expect(frame(p2).getByTestId("app-version")).toHaveText("ops v1");
   await expect(frame(p2).getByTestId("item-title")).toHaveText(["survives restarts"]);
   log.artifactAfter = (await ownerApi(`/api/artifacts/${name}`)).body.current_version;
   expect(log.artifactAfter).toBe(1);
-  await oc2.close();
+  await oc.close();
+  const visitor = await browser.newPage();
+  await visitor.goto(link);
+  await expect(frame(visitor).getByTestId("item-title")).toHaveText(["survives restarts"]);
+  await visitor.close();
   note("dod1-ops-local.json", log);
 });

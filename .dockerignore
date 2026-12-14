@@ -3,3 +3,6 @@
 !app/wrangler.jsonc
 !app/worker.js
 !infra/entrypoint.sh
+# Codex · 2026-12-14T17:41:00Z. Explicit allowlist for the startup checks, never the state or credentials.
+!scripts/check-store.sh
+!scripts/worker-env.sh

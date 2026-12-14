@@ -1,5 +1,6 @@
+// Codex · 2026-12-14T17:43Z
 // npm test = build + this suite against the running local stack
-// (scripts/up.sh, or a native celld on 127.0.0.1:8341). The test proxy on :8340 stands in for tailscale (tests/support).
+// (scripts/up.sh, or a native workerd on 127.0.0.1:8341). The test proxy on :8340 stands in for tailscale (tests/support).
 import { defineConfig } from "@playwright/test";
 import { tls } from "./tests/support/tls.mjs";
 export default defineConfig({

@@ -7,7 +7,7 @@
 #                   where npm test runs the fixture servers)
 #   TOKEN_KEY_FILE  path of the AES key for stored OAuth tokens: CORE_TOKEN_KEY_FILE or .run/<stack>-token-key (up.sh and
 #                   dev.sh call ensure_token_key, which creates it 0600 if missing; prod: TOKEN_KEY_FILE in infra/prod.env, see stack.sh). Sourcing renders only; the key comes from ensure_token_key.
-# Ports per stack: proxy +0, celld +1, tailnet door +2, loop relay +3, canary +4, studio +5, items +6, rogue +7 (off-list origin +8).
+# Codex · 2026-12-14T17:41:00Z. Ports: proxy +0, workerd +1, tailnet door +2, loop relay +3, canary +4, studio +5, items +6, rogue +7 (off-list origin +8).
 PX=${CORE_PROXY_PORT:-8340}; mkdir -p .run
 render() { perl -pe "s/(\.localtest\.me:)(\d+)/\$1.(\$2 - 8340 + $PX)/ge" "$1"; }
 LOCAL_ENV=.run/local-$PX.env; render infra/local.env > $LOCAL_ENV

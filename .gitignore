@@ -2,6 +2,11 @@ node_modules/
 app/worker.js
 app/.dev.vars
 app/.celld/
+# Codex · 2026-12-14T17:41:00Z. Keep both stores and any default CLI state private.
+app/.workerd/
+app/local.capnp
+app/.cloudflare/
+app/.wrangler/
 test-results/
 playwright-report/
 .run/
