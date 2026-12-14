@@ -1,4 +1,4 @@
-<!-- Codex · 2026-12-14T17:56Z -->
+<!-- Codex · 2026-12-14T18:09Z -->
 # Move an existing Salon to workerd
 
 Use this once for a **single-node Docker installation** of Salon on celld 0.6.3, Linux arm64.
@@ -14,7 +14,8 @@ prompt should start it again. Registered keys and issued sessions move with the 
 
 Use Bash from the repository root. Start a new shell for each installation. The commands below
 use production names. For a local stack use `mode=local` and `app=${CORE_STACK_NAME:-artifacts-local-app}`
-with your usual local port settings. Use fresh image tags and keep the old image for recovery.
+with your usual local port settings. Keep the original local key in `.run/<stack>-token-key`
+or supply the same `CORE_TOKEN_KEY_FILE`. Use fresh image tags and keep the old image for recovery.
 
 ```bash
 set -euo pipefail
@@ -46,7 +47,7 @@ Pause publishers. If a command fails, stop and inspect the error before going fu
 
 ```bash
 docker update --restart=no "$app"
-docker stop --time 90 "$app"
+docker stop --timeout 90 "$app"
 scripts/migrate.sh forward "$old" "$new"
 scripts/up.sh "$mode"
 scripts/status.sh "$mode"
@@ -82,7 +83,7 @@ into a new volume. Use the same image, configuration and hostnames as before the
 ```bash
 back="$app-celld-recovered-$(date -u +%Y%m%d%H%M%S)"
 docker update --restart=no "$app"
-docker stop --time 90 "$app"
+docker stop --timeout 90 "$app"
 scripts/migrate.sh reverse "$new" "$back"
 docker rename "$app" "$app-workerd-stopped"
 ```

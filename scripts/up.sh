@@ -22,7 +22,8 @@ if [ "$policy" != fresh ]; then
     if ! has_volume "$APP-ts" || ! has_volume "$CONTENT-ts"; then fail "missing Tailscale identity volume. Restore it first."; fi
   fi
 fi
-if [ "$MODE" = local ]; then ensure_token_key; fi
+# Codex · 2026-12-14T18:09Z. A replacement key would strand existing encrypted connections.
+if [ "$MODE" = local ] && [ "$policy" = fresh ]; then ensure_token_key; fi
 [ -s "$TOKEN_KEY_FILE" ] && [ -s "$MCP_CONFIG" ] || fail "missing token key or MCP config"
 sh scripts/worker-env.sh "$ENV_FILE" "$MCP_CONFIG" "$TOKEN_KEY_FILE" /dev/null
 mkdir -p .run

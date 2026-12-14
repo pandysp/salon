@@ -61,6 +61,19 @@ test("workerd refuses an unverified, empty or malformed replacement store", asyn
   execFileSync("docker", ["exec", STACK_NAME, "sh", "/check-store.sh", storePath(true), "resume"]);
 });
 
+// Codex · 2026-12-14T18:08Z. A new key would make existing OAuth connections unreadable.
+test("a missing token key cannot replace a running local installation", async ({}, info) => {
+  const absent = info.outputPath("missing-key");
+  const original = container();
+  const attempt = spawnSync("bash", ["scripts/up.sh", "local"], {
+    cwd: ROOT, env: { ...process.env, CORE_TOKEN_KEY_FILE: absent }, encoding: "utf8",
+  });
+  expect(attempt.status).toBe(1);
+  expect(attempt.stderr).toContain("missing token key");
+  expect(fs.existsSync(absent)).toBe(false);
+  expect(container()).toBe(original);
+});
+
 test("DoD 1 (local): up/down/status idempotent, data survives down && up", async ({ browser }) => {
   const log = {};
   const name = uniq("ops");

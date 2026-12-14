@@ -32,17 +32,19 @@ For a clean local store, choose another `CORE_STACK_NAME`. Give parallel stacks 
 `CORE_PROXY_PORT` and `CORE_UPSTREAM_PORT` values and leave the next ten ports free.
 The default local volume is `artifacts-local-app-workerd`.
 
-`scripts/local-env.sh` renders each local stack's config, its MCP servers included
-(`infra/local.mcp.json` moved to the stack's ports; prod: `infra/prod.mcp.json`). The AES key for stored OAuth tokens: local
-`CORE_TOKEN_KEY_FILE` or `.run/<stack>-token-key`, created 0600 by `up.sh`/`dev.sh`; prod `TOKEN_KEY_FILE` in `infra/prod.env`. `npm test` starts the test MCP servers itself (`tests/fixtures/mcp-studio`,
-`tests/fixtures/mcp-oauth`).
+<!-- Codex · 2026-12-14T18:09Z -->
+`scripts/local-env.sh` adjusts the local hostnames and ports in `infra/local.env` and
+`infra/local.mcp.json`. The first run creates a private key at `.run/<stack>-token-key`
+for OAuth tokens. Keep it with the store. To supply it separately, set `CORE_TOKEN_KEY_FILE`.
+`npm test` runs its own MCP fixtures in `tests/fixtures/mcp-studio` and `tests/fixtures/mcp-oauth`.
 
 ### Production
 
 Copy `infra/prod.env.example` to `infra/prod.env`.
 Use the real hostnames, owner login and secrets. Keep the token encryption key in the file
-named by `TOKEN_KEY_FILE`. Restrict both files to the account that runs Salon. Configure
-the tool servers in `infra/prod.mcp.json`.
+named by `TOKEN_KEY_FILE` in `infra/prod.env`. For a new installation, use a fresh
+32-byte key encoded as base64. Restrict both files to the account that runs Salon.
+Configure the tool servers in `infra/prod.mcp.json`.
 
 Run `scripts/up.sh prod`. On a new installation, join both nodes using the printed login
 URLs, then run the command again. Existing installations retain the Tailscale identities
@@ -92,8 +94,7 @@ Artifacts talk to the platform only through `/_sdk/artifact-sdk.js` (room, tools
 one `v:…` id, so one vote per phone is best effort).
 
 ## Tools (live data from MCP servers)
-The owner's MCP servers are configured in `infra/<stack>.mcp.json` (`MCP_CONFIG` in the env file; production: `infra/prod.mcp.json`);
-the platform contacts nothing else. A manifest declares tools by name and server:
+Set the owner's MCP servers in `infra/local.mcp.json` or `infra/prod.mcp.json`. For tool requests, Salon contacts only their configured origins. A manifest declares tools by name and server:
 `{"name": "uptime", "server": "studio", "binding": "owner", "args": {}}` (the owner's account, pinned arguments) or
 `{"name": "list_my_items", "server": "items", "binding": "viewer"}` (each viewer's own account, after their consent). Read-only
 tools only (the server must mark them `readOnlyHint`). Versions with viewer tools or new owner queries wait for the owner's Approve
