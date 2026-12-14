@@ -1,28 +1,68 @@
 # Salon
+<!-- Codex · 2026-12-14T18:00Z -->
 
-A self-hosted replacement for Claude artifacts: pages your agents publish, opened on any device, shared privately, with named
-guests (passkeys) or by link, with live shared state. One platform Worker on celld 0.6.3 in Docker, reached through two
-Tailscale Funnel hostnames (app host + content host). How it works and what it protects against: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md);
-the decisions behind it, with the alternatives: [docs/DECISIONS.md](docs/DECISIONS.md).
-"The owner" is the one person who runs the platform and publishes through pi; their display name comes from `OWNER_NAME` (default "Owner").
+Salon hosts interactive pages your agents publish. Keep a page private, invite guests with
+passkeys or share a link. Viewers can collaborate live. A single
+[workerd process](https://github.com/cloudflare/workerd/releases/tag/v1.20261211.1) runs
+the application in Docker. Tailscale Funnel serves the app and its content on separate hosts.
+
+**Upgrading from celld?** Follow the [migration guide](MIGRATION.md) before starting the
+new image. It covers the data transfer, verification and rollback. Existing links depend
+on the stored keys and page permissions.
+
+See [Architecture](docs/ARCHITECTURE.md) for how data and access work and
+[Decisions](docs/DECISIONS.md) for the tradeoffs. The owner operates Salon and publishes
+through pi. Set `OWNER_NAME` to change the display name from “Owner”.
 
 ## Run it
+
+Use Linux arm64 containers, Node.js 24 or newer and npm. The browser suite uses Chrome
+and Playwright WebKit. Install WebKit once with `npx playwright install webkit` after
+installing dependencies if it is missing.
+
 ```sh
-npm install
-scripts/up.sh local      # one container, platform on 127.0.0.1:8341 (plain http; the test proxy adds TLS on :8340), config infra/local.env
+npm ci
+scripts/up.sh local       # HTTP on 127.0.0.1:8341, with a test TLS proxy on 8340 during tests
 scripts/status.sh local
-npm test                 # builds, then the Playwright suite (Chrome) against the local stack; restarts it once at the end
-scripts/down.sh local    # stops; data stays in the volume
+npm test                  # includes container replacement and restart checks
+scripts/down.sh local     # retains the workerd store
 ```
-Tools: `scripts/local-env.sh` renders each local stack's config, its MCP servers included
+
+For a clean local store, choose another `CORE_STACK_NAME`. Give parallel stacks different
+`CORE_PROXY_PORT` and `CORE_UPSTREAM_PORT` values and leave the next ten ports free.
+The default local volume is `artifacts-local-app-workerd`.
+
+`scripts/local-env.sh` renders each local stack's config, its MCP servers included
 (`infra/local.mcp.json` moved to the stack's ports; prod: `infra/prod.mcp.json`). The AES key for stored OAuth tokens: local
 `CORE_TOKEN_KEY_FILE` or `.run/<stack>-token-key`, created 0600 by `up.sh`/`dev.sh`; prod `TOKEN_KEY_FILE` in `infra/prod.env`. `npm test` starts the test MCP servers itself (`tests/fixtures/mcp-studio`,
 `tests/fixtures/mcp-oauth`).
-Production: copy `infra/prod.env.example` to `infra/prod.env` and fill in the real hostnames, owner login and secrets, then
-`scripts/up.sh prod`: it is meant to print a Tailscale login URL per node until both are joined, then enable Funnel.
 
-Developing without Docker: `CELLD=<celld 0.6.3 binary for this machine> scripts/dev.sh` (native celld on the same port).
-Negative controls (re-prove that each security guard is what makes its test pass): `CELLD=… tests/negative-controls.sh`.
+### Production
+
+Copy `infra/prod.env.example` to `infra/prod.env`.
+Use the real hostnames, owner login and secrets. Keep the token encryption key in the file
+named by `TOKEN_KEY_FILE`. Restrict both files to the account that runs Salon. Configure
+the tool servers in `infra/prod.mcp.json`.
+
+Run `scripts/up.sh prod`. On a new installation, join both nodes using the printed login
+URLs, then run the command again. Existing installations retain the Tailscale identities
+and routes. Startup verifies the root proxies for both hosts. Production publishes no
+host ports. Changes to `infra/prod.env` take effect on the next deployment.
+
+### Native development
+
+Use the [workerd 1.20261211.1 binary](https://github.com/cloudflare/workerd/releases/tag/v1.20261211.1)
+for your machine. Stop the Docker test stack before reusing its ports. Native development
+uses `app/.workerd`. Keep any old development data in `app/.celld` until you have migrated
+it. To start a separate empty test store, set `CORE_NATIVE_DATA_DIR` to a new directory.
+
+```sh
+export WORKERD=/absolute/path/to/workerd
+scripts/dev.sh
+scripts/dev.sh stop
+tests/negative-controls.sh    # use a clean checkout, then stop the restored dev server
+scripts/dev.sh stop
+```
 
 ## Publish from pi (authoring loop)
 pi publishes and maintains pages through the platform's MCP endpoint plus a small pi extension (chunk 4; design in

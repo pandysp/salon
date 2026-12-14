@@ -113,7 +113,7 @@ switch closes app sockets. A sharing change closes both app and comments sockets
 viewers must pass the access check again. On every connection and after a rollback the server sends `{type:"history", messages}`. Types starting with `$` are the platform's:
 the room disconnects a client that sends one (4003). The platform sends none since T16. **A version that
 declares viewer tools has a read-only app room** for everyone (DoD 6, T16), and every new version closes all app sockets
-(4012) so each reconnects under the version its viewer now sees. Caps: 64 KB per message (close 4003), 100 messages per 10 s per socket (close 4008), and
+(4012) so each reconnects under the version its viewer now sees. <!-- Codex · 2026-12-14T18:01Z --> Limits are 64 KiB of UTF-8 per message including JSON syntax (close 4003), 100 messages per 10 s per socket (close 4008), and
 **1 MiB per live room** (close 4009 "room full"; for pi's MCP tools a tool error). Each stored row counts as it appears in the
 history frame (body + `from` + 64 bytes), so every history frame stays under 1 MiB; the archive does not count, so a rollback
 frees space, and a rollback that would restore more than 1 MiB is refused (409). R4.

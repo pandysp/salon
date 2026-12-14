@@ -1,7 +1,7 @@
 // Codex · 2026-12-14T17:31Z. Run only through scripts/migrate.sh in a networkless, disposable container.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, createReadStream, lstatSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { networkInterfaces } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
@@ -17,17 +17,8 @@ const dir = runtime => "/app/." + runtime;
 
 // A stopped app could be restarted during the copy. Compare the source with the unopened
 // snapshot before declaring success. Only the logical digest is ever printed.
-async function fingerprint(root) {
-  const hash = createHash("sha256");
-  for (const path of readdirSync(root, { recursive: true }).sort()) {
-    const entry = lstatSync(root + "/" + path);
-    if (entry.isDirectory()) continue;
-    requireThat(entry.isFile(), "unexpected non-file in the store");
-    const file = createHash("sha256");
-    for await (const chunk of createReadStream(root + "/" + path)) file.update(chunk);
-    hash.update(JSON.stringify(path)).update(file.digest());
-  }
-  return hash.digest("hex");
+function fingerprint(root) {
+  return execFileSync("sh", ["/check-store.sh", root, "fingerprint"], { encoding: "utf8" }).trim();
 }
 
 // Check coverage against the original directory listing BEFORE opening any object. Do not copy
@@ -89,11 +80,15 @@ async function walk(reader, remaining, writer) {
   const hash = createHash("sha256");
   const include = item => hash.update(JSON.stringify(item) + "\n");
   const totals = {};
+  let platform;
   const objects = [null]; // Platform.main, then the two named rooms for each artifact
   for (const room of objects) {
     const { id, schema, sequences } = await reader.request(room, { op: "catalog" });
     const existed = remaining.delete((room === null ? "Platform:" : "Room:") + id);
-    if (room === null) requireThat(existed, "Platform.main is missing or has the wrong namespace");
+    if (room === null) {
+      requireThat(existed, "Platform.main is missing or has the wrong namespace");
+      platform = id;
+    }
     include([room, schema, sequences]);
     if (writer) {
       const blank = await writer.request(room, { op: "catalog" });
@@ -124,7 +119,7 @@ async function walk(reader, remaining, writer) {
     }
   }
   requireThat(!remaining.size, remaining.size + " unaccounted source objects");
-  return { sha256: hash.digest("hex"), objects: objects.length, rows: totals };
+  return { sha256: hash.digest("hex"), objects: objects.length, rows: totals, platform };
 }
 
 async function main() {
@@ -135,19 +130,19 @@ async function main() {
   requireThat(original.size > 0, "no source objects");
   console.log("Inspecting", original.size, "stored objects from", source);
   cpSync("/source", dir(source), { recursive: true, verbatimSymlinks: true });
-  const snapshot = await fingerprint(dir(source));
+  const snapshot = fingerprint(dir(source));
   const reader = await start(source);
   const writer = await start(target);
   const before = await walk(reader, original, writer);
   await Promise.all([reader.stop(), writer.stop()]);
-  console.log("Transferred", JSON.stringify(before));
+  console.log("Transferred", JSON.stringify({ sha256: before.sha256, objects: before.objects, rows: before.rows }));
   // Force a cold reopen, including the legacy object store when rolling back.
   const reopened = await start(target);
   const after = await walk(reopened, inventory(target, dir(target)));
   await reopened.stop();
   requireThat(after.sha256 === before.sha256, "data mismatch after restart");
-  requireThat(await fingerprint("/source") === snapshot, "source changed during transfer");
-  writeFileSync(dir(target) + "/.salon-migrated", JSON.stringify({ source, ...after }) + "\n", { flag: "wx" });
+  requireThat(fingerprint("/source") === snapshot, "source changed during transfer");
+  writeFileSync(dir(target) + "/.salon-migrated", JSON.stringify({ source, snapshot, ...after }) + "\n", { flag: "wx" });
   console.log("Verified", target, "after restart", after.sha256);
 }
 

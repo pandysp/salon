@@ -13,6 +13,29 @@ const run = (script) => {
 };
 test.setTimeout(300_000);
 
+// Codex · 2026-12-14T18:00Z. Extra routes may exist, but each configured origin must still route to Salon.
+test("Funnel checks both root proxies and preserves separate content handlers", async ({}, info) => {
+  const env = info.outputPath("origins.env");
+  fs.writeFileSync(env, "APP_ORIGIN=https://app.example\nCONTENT_ORIGIN=https://content.example\n");
+  for (const [name, target, proxy] of [["app", "8080", "http://127.0.0.1:8080"],
+                                      ["content", "http://artifacts-app:8080", "http://artifacts-app:8080"]]) {
+    const host = name + ".example:443";
+    const handlers = { "/": { Proxy: proxy }, "/extra/": { Proxy: "http://extra:8081" } };
+    const config = { TCP: { 443: { HTTPS: true } }, AllowFunnel: { [host]: true }, Web: { [host]: { Handlers: handlers } } };
+    const verify = () => spawnSync(process.execPath, ["scripts/check-funnel.mjs", env, target], {
+      cwd: ROOT, input: JSON.stringify(config),
+    }).status;
+    expect(verify()).toBe(0);
+    config.AllowFunnel[host] = false;
+    expect(verify()).toBe(1);
+    config.AllowFunnel[host] = true;
+    handlers["/"].Proxy = "http://wrong:8080";
+    expect(verify()).toBe(1);
+    delete handlers["/"];
+    expect(verify()).toBe(1);
+  }
+});
+
 test("workerd refuses an unverified, empty or malformed replacement store", async ({}, info) => {
   const dir = info.outputPath("store"), ns = path.join(dir, "artifacts-platform-Platform");
   fs.mkdirSync(dir, { recursive: true });
@@ -28,6 +51,13 @@ test("workerd refuses an unverified, empty or malformed replacement store", asyn
   fs.writeFileSync(path.join(ns, "abc.sqlite"), "SQLite format 3\0");
   expect(check("migrated").status).toBe(1);
   expect(check("fresh").status).toBe(1); // even an explicit fresh launch respects an existing migration marker
+  // Codex · 2026-12-14T17:58Z. A different valid-looking ID would open an empty Platform.main.
+  fs.unlinkSync(path.join(ns, "abc.sqlite"));
+  const file = Buffer.alloc(4096);
+  file.write("SQLite format 3\0");
+  fs.writeFileSync(path.join(ns, "a".repeat(64) + ".sqlite"), file);
+  fs.writeFileSync(path.join(dir, ".salon-migrated"), JSON.stringify({ platform: "b".repeat(64) }));
+  expect(check("migrated").status).toBe(1);
   execFileSync("docker", ["exec", STACK_NAME, "sh", "/check-store.sh", storePath(true), "resume"]);
 });
 

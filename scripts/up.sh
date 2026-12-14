@@ -30,9 +30,20 @@ template=".run/$APP-runtime.capnp"
 gateway=$(node scripts/workerd-config.mjs "$MODE" "$ENV_FILE" "$MCP_CONFIG" "$template")
 npm run -s build >/dev/null
 docker build -q -f infra/Dockerfile -t "$IMAGE" . >/dev/null
+# Codex · 2026-12-14T17:58Z. A transfer is stale if the old writer returned before this start.
 if [ "$policy" != fresh ]; then
-  docker run --rm --network none --mount "type=volume,src=$DATA_VOLUME,dst=/app/.workerd,readonly" \
-    --entrypoint sh "$IMAGE" /check-store.sh /app/.workerd "$policy"
+  mounts=(--mount "type=volume,src=$DATA_VOLUME,dst=/app/.workerd,readonly")
+  legacy=
+  if [ "$policy" = migrated ]; then
+    legacy=/legacy
+    mounts+=(--mount "type=volume,src=$APP-celld,dst=$legacy,readonly")
+  fi
+  docker run --rm --network none "${mounts[@]}" --entrypoint sh "$IMAGE" \
+    /check-store.sh /app/.workerd "$policy" "$legacy"
+  if [ "$policy" = migrated ]; then
+    users=$(docker ps -q --filter "volume=$APP-celld")
+    [ -z "$users" ] || fail "legacy volume in use. Stop the old writer before switching."
+  fi
 fi
 
 opts=(--restart unless-stopped --memory "$MEM" --memory-swap "$MEM")
@@ -60,7 +71,7 @@ docker start "$APP" >/dev/null
 ready() { docker exec "$APP" curl -sfm 3 -o /dev/null -H "Host: $APP_HOST" -H "Cookie: __Host-session=readiness" localhost:8080/api/me; }
 for _ in $(seq 1 90); do ready && break; sleep 1; done
 ready || fail "workerd did not answer. Check docker logs $APP."
-if [ "$policy" = fresh ]; then docker exec "$APP" touch /app/.workerd/.salon-initialized; fi
+if [ "$policy" = fresh ]; then docker exec "$APP" sh /check-store.sh /app/.workerd initialize; fi
 echo "[$APP] platform up ($MODE)"
 [ "$MODE" = prod ] || exit 0
 
@@ -77,10 +88,6 @@ fi
 if [ "$(docker inspect -f '{{.State.Running}}' "$CONTENT")" != true ]; then docker start "$CONTENT" >/dev/null; fi
 for pair in "$APP:8080" "$CONTENT:http://$APP:8080"; do
   n=${pair%%:*} target=${pair#*:}
-  if [ "$n" = "$CONTENT" ] && has_container "$CONTENT" && [ "$bootstrap" = 0 ]; then
-    echo "[$n] retained existing content node and routes"
-    continue
-  fi
   for _ in $(seq 1 30); do
     if ! state=$(docker exec "$n" tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": "\([^"]*\)".*/\1/p'); then
       [ -n "$state" ] || state=Starting
@@ -99,6 +106,7 @@ for pair in "$APP:8080" "$CONTENT:http://$APP:8080"; do
     fail "[$n] Tailscale state $state. Check the existing identity."
   fi
   if [ "$bootstrap" = 1 ]; then docker exec "$n" tailscale funnel --bg "$target" >/dev/null; fi
-  echo "[$n] joined"
+  docker exec "$n" tailscale funnel status --json | node scripts/check-funnel.mjs "$ENV_FILE" "$target"
+  echo "[$n] joined, root route verified"
 done
 if [ "$bootstrap" = 1 ] && [ "$pending" = 0 ]; then docker exec "$APP" rm /app/.workerd/.salon-bootstrap; fi

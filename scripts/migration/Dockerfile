@@ -10,6 +10,7 @@ RUN echo '4266741f3fdac2faa10a4dbd31dfc0c1fcc88e2cbb645a3d9f21057488262294  /usr
  && echo '90bd269553d258e80b19e3ccab4f98f0831f87442a2f056510ce24fd1b425fc2  /usr/local/bin/esbuild' | sha256sum -c -
 ENV CELLD_ESBUILD=/usr/local/bin/esbuild
 COPY --from=current /usr/local/bin/workerd /usr/local/bin/
+COPY --from=current /check-store.sh /check-store.sh
 COPY --from=current /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 WORKDIR /app
 COPY --from=current /app/wrangler.jsonc /app/worker.js ./

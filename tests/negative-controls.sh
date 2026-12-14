@@ -107,7 +107,7 @@ nc link-write-needs-link src/worker/platform.ts 's/    if \(on && a\.sharing !==
 nc link-write-reset src/worker/platform.ts 's/const linkWrite = mode === "link" && a\.link_write === 1;/const linkWrite = a.link_write === 1;/' tests/review.spec.mjs "R11 switch"
 nc link-write-gate src/worker/platform.ts 's/roomWrite: write \|\| \(linkOk && a\.link_write === 1\),/roomWrite: write || linkOk,/' tests/review.spec.mjs "R11 link visitors write"
 nc link-write-off-closes src/worker/platform.ts 's/(this\.event\("link-write"[^\n]*\n)    await this\.env\.ROOM\.getByName\("app:" \+ name\)\.versionChanged\(\);\n/$1/' tests/review.spec.mjs "R11 link visitors write"
-nc sharing-closes-sockets src/worker/platform.ts 's/(write right \(R11[^\n]*\n)    await this\.env\.ROOM\.getByName\("app:" \+ name\)\.versionChanged\(\);\n/$1/' tests/review.spec.mjs "R11 link visitors write"
+nc sharing-closes-sockets src/worker/platform.ts 's/\["app:", "comments:"\]\.map/["comments:"].map/' tests/review.spec.mjs "R11 link visitors write"
 nc visitor-from-hash src/worker/index.ts 's/b64u\(await sha\(c\)\)\.slice\(0, 22\)/c/' tests/review.spec.mjs "R11 link visitors write"  # from = the cookie itself
 nc visitor-cookie-only-when-on src/worker/index.ts 's/!acc\.write && acc\.roomWrite && !VISITOR_RE/!acc.write \&\& !VISITOR_RE/' tests/review.spec.mjs "R11 link visitors write"
 nc visitor-personal src/worker/index.ts 's/acc\.roomWrite && !personal\(acc\.manifest\) : acc\.write;/acc.roomWrite : acc.write;/' tests/review.spec.mjs "R11 link visitors write"
