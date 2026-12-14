@@ -73,7 +73,8 @@ nc owner-args-pinned src/worker/index.ts 's/if \(tool\.binding === "owner" && Ob
 nc rate-cap src/worker/room.js 's/else if \(\+\+r\.n > RATE_MAX\)/else if (++r.n > Infinity)/' tests/room.spec.mjs "rate"
 # pre-Funnel review: without the cap a 200 MB body is buffered again (celld ran out of heap)
 nc body-cap src/worker/body.ts 's/export const MAX_BODY_BYTES = 8 \* 1024 \* 1024;/export const MAX_BODY_BYTES = Infinity;/' tests/review.spec.mjs "B1 body cap"
-nc size-cap src/worker/room.js 's/if \(message\.length > MAX_MESSAGE_BYTES\) throw/if (false) throw/' tests/room.spec.mjs "message size"
+# Codex · 2026-12-14T17:47Z. Counting only UTF-16 code units misses oversized non-ASCII frames.
+nc size-cap src/worker/room.js 's/ \|\| utf8\(message\) > MAX_MESSAGE_BYTES//' tests/room.spec.mjs "message size"
 nc link-token src/worker/platform.ts 's/const linkOk = a\.sharing === "link" && !!a\.link_token && k === a\.link_token;/const linkOk = a.sharing === "link";/' tests/identity.spec.mjs "sharing:"
 # (readContent also accepts the version guests see; the guard is the whole if)
 nc current-version-cap src/worker/platform.ts 's/    if \(a\.current_version !== Number\(version\) && this\.#approvedVersion\(artifact\) !== Number\(version\)\) return null;[^\n]*\n//' tests/identity.spec.mjs "sharing:"

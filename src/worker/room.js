@@ -5,7 +5,7 @@
 //    only"; R10). The Worker also sends none for the app room of a version with viewer tools
 //    (DoD 6) .
 //  - `$`-types are reserved for the platform: clients cannot send them (the platform sends none since T16; D10).
-//  - caps: 64 KB per message, 100 messages per 10 s per socket (close 4008), 1 MiB per live room (close 4009 "room full";
+//  - caps: 64 KiB per message, 100 messages per 10 s per socket (close 4008), 1 MiB per live room (close 4009 "room full";
 //    review F4a). Every row is costed as it appears in the history frame, so the frame a
 //    connecting viewer gets stays under the room cap; a rollback that would restore more is refused.
 //  - `seq()` and `rollback(seq)` for versions: after rollback(s) the live room is exactly the messages with seq <= s, wherever
@@ -72,7 +72,8 @@ export class Room extends DurableObject {
     let msg;
     try {
       if (typeof message !== "string") throw new Error("binary frame");
-      if (message.length > MAX_MESSAGE_BYTES) throw new Error("message too large");
+      // Codex · 2026-12-14T17:46Z. Reject large frames before allocating their UTF-8 bytes.
+      if (message.length > MAX_MESSAGE_BYTES || utf8(message) > MAX_MESSAGE_BYTES) throw new Error("message too large");
       const now = Date.now(), r = session.rate;
       if (!r || now - r.start > RATE_WINDOW_MS) session.rate = { start: now, n: 1 };
       else if (++r.n > RATE_MAX) { this.#close(ws, 4008, "rate limit"); return; }

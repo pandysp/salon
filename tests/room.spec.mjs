@@ -167,24 +167,29 @@ test("rooms cap the message rate per socket (close 4008); nothing past the cap i
   await oc.close();
 });
 
-test("rooms cap the message size (64 KB, close 4003); the oversized message is not stored", async ({ browser }) => {
+// Codex · 2026-12-14T17:45:42Z. UTF-8 bytes govern the wire limit, including JSON syntax.
+for (const [label, char] of [["ascii", "x"], ["multibyte", "é"]])
+test(`rooms cap the message size at exactly 64 KiB (${label}, close 4003); the oversized message is not stored`, async ({ browser }) => {
   const name = uniq("size");
   await publish(name, "artifacts/shared-list", "z1");
   const oc = await ownerContext(browser), owner = await oc.newPage();
   await owner.goto(APP + "/");
-  const result = await owner.evaluate(async (n) => {
+  const overhead = JSON.stringify({ type: "small", text: "" }).length;
+  const edge = JSON.stringify({ type: "small", text: char.repeat((64 * 1024 - overhead) / Buffer.byteLength(char)) });
+  expect(Buffer.byteLength(edge)).toBe(64 * 1024);
+  const result = await owner.evaluate(async ({ n, edge }) => {
     const open = () => new Promise((r) => { const ws = new WebSocket(`wss://${location.host}/api/rooms/${n}/app`); const f = []; ws.onmessage = (e) => f.push(JSON.parse(e.data)); ws.onopen = () => r({ ws, f }); });
     const a = await open();
     const closed = Promise.race([new Promise((r) => (a.ws.onclose = (e) => r({ code: e.code, reason: e.reason }))), new Promise((r) => setTimeout(() => r({ code: null }), 3000))]);
-    a.ws.send(JSON.stringify({ type: "small", text: "x".repeat(60 * 1024) }));
-    a.ws.send(JSON.stringify({ type: "big", text: "x".repeat(70 * 1024) }));
+    a.ws.send(edge);
+    a.ws.send(edge + " "); // valid JSON, one byte over the limit
     const close = await closed;
     const b = await open();
     await new Promise((r) => setTimeout(r, 300));
     b.ws.close();
     return { close, stored: b.f[0].messages.map((m) => m.type) };
-  }, name);
+  }, { n: name, edge });
   expect(result).toEqual({ close: { code: 4003, reason: "invalid message: message too large" }, stored: ["small"] });
-  note("rooms-size-cap.json", result);
+  note(label === "ascii" ? "rooms-size-cap.json" : "rooms-size-cap-multibyte.json", result);
   await oc.close();
 });
