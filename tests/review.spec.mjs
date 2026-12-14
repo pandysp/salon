@@ -310,13 +310,13 @@ test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 
       let b = ""; res.on("data", (d) => (b += d)); res.on("end", () => resolve(`${res.statusCode} ${b.slice(0, 80)}`));
     });
     req.on("error", (e) => resolve(`request error: ${e.code ?? e.message}`));
-    // Pause where a capped platform has answered (after the headers with Content-Length, after 9 MB chunked) and send the rest
-    // only if it has not answered within 5 s. Sending on while the platform closes the upload raced the test proxy into a 502
-    // (EPIPE before it read the 413); an uncapped platform still gets all 200 MB.
+    // Codex · 2026-12-14T17:46Z. The JSON prefix plus eight chunks crosses the limit. Stop
+    // there so the proxy can read the 413 before its next write fails. A server with the
+    // limit removed still receives the full 200 MiB after the pause.
     let i = 0, answered = false, waited = false;
     req.on("response", () => (answered = true));
     req.write(head);
-    const pause = chunked ? 9 : 0;
+    const pause = chunked ? 8 : 0;
     const pump = () => {
       while (i < MB && !answered) {
         if (i === pause && !waited) { waited = true; return void setTimeout(pump, 5000).unref?.(); }
