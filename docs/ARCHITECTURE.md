@@ -1,29 +1,32 @@
 # Artifacts platform: architecture
 
-**What it is:** pages that the owner's agents publish (static bundles plus a manifest), viewed through a trusted *shell* page,
-with live shared state (*rooms*), shared privately, with named guests, or by link. One platform Worker on celld 0.6.3,
-in Docker, reached through two Tailscale Funnel hostnames.
+<!-- Codex · 2026-12-14T17:43:10Z -->
+Agents publish static pages with a manifest. A trusted shell displays each page and connects its live rooms.
+The owner can keep a page private, invite specific guests or share a link. One Worker runs on self-hosted
+workerd in Docker. Tailscale serves the shell and page content on separate hostnames.
 
-Read in this order: **Map** → **Security model** → **Residual risks**.
-Decisions behind it (with alternatives): [`DECISIONS.md`](DECISIONS.md).
+For an existing celld installation, start with the [offline migration guide](../MIGRATION.md).
+For the design trade-offs, see [the decisions](DECISIONS.md). The [security model](#security-model) explains
+who can read or change a page.
 
 ## Map
 
 ```
 browser ──https──▶ app host (artifacts-app node)          browser ──https──▶ content host (artifacts-usercontent node)
                     tailscaled serve/funnel → 127.0.0.1:8080                  tailscaled serve/funnel → http://artifacts-app:8080
-                    └──────────────▶ celld (artifacts-app container, 0.0.0.0:8080 on the private docker network) ◀──┘
+                    └──────────────▶ workerd (artifacts-app, 0.0.0.0:8080 on the private Docker network) ◀──┘
                                        one Worker: src/worker/index.ts, routes by Host
                                          ├─ Platform DO "main" (src/worker/platform.ts): guests, passkeys, invites, sessions,
                                          │    artifacts, sharing, immutable versions + files, event log, MCP connections
                                          │    (encrypted), consents (one SQLite DB); makes every MCP call ──▶ allowlisted MCP
-                                         │    servers only (the owner's config: the Studio via host gateway, Attio)
+                                         │    servers configured by the owner
                                          └─ Room DO per room (src/worker/room.js): "app:<artifact>", "comments:<artifact>"
 ```
 
 | Path | What |
 |---|---|
 | `src/worker/index.ts` | routing (app vs content host), identity, Origin check, all HTTP/WebSocket routes, CSPs |
+| `src/worker/errors.ts` | Keeps expected errors and their HTTP status intact across Durable Object calls |
 | `src/worker/platform.ts` | `Platform` Durable Object: the single source of truth except room messages |
 | `src/worker/tools.ts` | chunk 3: The owner's MCP server config, the egress allowlist (`gatewayFetch`), token encryption, the SDK client call |
 | `src/worker/room.js` | `Room` Durable Object: bake-off room protocol + `from` stamp + `$` reserved types + seq/rollback/archive |
@@ -35,19 +38,45 @@ browser ──https──▶ app host (artifacts-app node)          browser ─�
 | `lib/bundle-artifact.mjs` | `bundleArtifact(dir)`: compiles a Solid 2 artifact (or takes a static folder) into a publish payload |
 | `scripts/build.mjs` | builds `app/worker.js` (Worker + shell bundle + SDK inlined) |
 | `infra/`, `scripts/up.sh` `down.sh` `status.sh` | container image and ops (`local` or `prod`) |
-| `infra/*.mcp.json` | The owner's MCP server config per stack (`MCP_CONFIG` in the env file); `infra/prod.mcp.json` for production |
+| `infra/*.mcp.json` | MCP servers selected by `scripts/stack.sh`, including `infra/prod.mcp.json` for production |
 | `artifacts/studio-status`, `my-items`, `attio-companies` | example pages for use case A (owner queries), B (viewer tools), B on real Attio |
 | `tests/` | Playwright suite (`npm test`), test-only tailnet proxy, adversarial fixture, test MCP servers (`tests/fixtures/mcp-*`), negative controls |
 
 ### Hosts and config
-`APP_ORIGIN`, `CONTENT_ORIGIN`, `OWNER_LOGINS` (comma list), `AGENT_TOKEN` come from `infra/<mode>.env` → container env →
-`/app/.dev.vars` (`prod.env` is gitignored: it holds the agent token). Chunk 3 adds `MCP_SERVERS` (the JSON file named by
-`MCP_CONFIG`, mounted at `/run/config/mcp.json`) and `TOKEN_KEY` (the file named by `TOKEN_KEY_FILE`, mounted at
-`/run/secrets/token-key`); local stacks get both from `scripts/local-env.sh`, prod from `scripts/stack.sh`.
-The Worker compares the request's **host** with the two configured hosts (not the origin: tailscale serve terminates TLS
-and forwards plain http, keeping `Host`). Any other host gets 421. Switching from the local names (`https://app.localtest.me:8340`
+
+`scripts/up.sh` mounts the selected stack's Worker settings, MCP configuration and token key read-only.
+`scripts/worker-env.sh` assembles just the Worker bindings in `/run/salon/workerd.env` on a memory-backed
+filesystem inside the app container. workerd reads that file with `--env-file`. The app and content origins,
+owner login list, display name and agent token come from the stack settings. The MCP configuration supplies
+`MCP_SERVERS`. The separate key file supplies `TOKEN_KEY` for OAuth encryption. Keep that key when restoring
+or transferring the database. The volume holds ciphertext and cannot recover the key.
+
+Tailscale terminates TLS and forwards plain HTTP with the original `Host`. The Worker compares that header
+with the two configured hosts. Any other host gets 421. Switching from the local names (`https://app.localtest.me:8340`
 / `https://content.localtest.me:8340`, same site like production, behind the test proxy) to the real `*.ts.net` names is a
 config change.
+
+### Storage and migration
+
+The app mounts the Docker volume `${APP}-workerd` at `/app/.workerd`. The `Platform` object named `main`
+owns one SQLite database. Each artifact can also have an app room and a comments room, each with its own SQLite database.
+The two Tailscale nodes keep their existing identities and routes separately from the app data.
+
+The offline transfer reads a copy of the source through its own runtime, then
+writes the application rows through the destination runtime into a new volume. Both runtimes use the same
+Worker and SQLite classes. This preserves existing URLs, grants, sessions, registered passkeys, invitations,
+approval state, versions, files, encrypted connections, event history and room archives. It also preserves
+the counters for events and messages, even if a rollback archived the highest message number.
+Anyone with a pending passkey prompt starts that prompt again. Keep the existing hostnames and token key.
+
+`scripts/migrate.sh prepare CELLD_IMAGE WORKERD_IMAGE` builds the isolated transfer tool. Once writers
+have stopped, `scripts/migrate.sh forward SOURCE_VOLUME NEW_VOLUME` imports the data. Use `reverse` with
+a new target to return to celld after accepting writes on workerd. Reusing the old volume would lose those
+writes. Follow the [migration guide](../MIGRATION.md) for the full sequence.
+
+The transfer reopens the new store and compares its contents with the source before marking it migrated.
+`scripts/up.sh` checks the store before replacing the app. A deployment with a legacy volume requires
+a verified migration. Readiness opens the Platform object, so an HTTP listener alone cannot report success.
 
 ### Routes
 App host (shell pages render from one bundle; the server decides access and passes boot data as JSON, no inline script):
@@ -56,7 +85,7 @@ App host (shell pages render from one bundle; the server decides access and pass
 - owner or agent: `GET /api/artifacts/<n>` (name, sharing, version, versions; the agent never sees the link, the owner gets
   `link`: the live link URL while sharing is `link`, read without rotating it; R2), `POST /api/artifacts/<n>/versions` (publish `{manifest, files}`)
 - owner only: `POST …/rollback {version}`, `POST …/sharing {mode}` (→ `{url}` with a **new** link token for `link`, every time; R2),
-  `POST …/invites {label}` → `{url}`, `GET …/archive`, `GET /api/events[?artifact=]`
+  `POST …/link-write {on}`, `POST …/invites {label}` → `{url}`, `GET …/archive`, `GET /api/events[?artifact=]`
 - sign-in: `POST /api/signin/owner` (tailnet header → owner session), passkeys: `GET /api/invites/<t>`,
   `POST /api/invites/<t>/options|verify|accept`, `POST /api/signin/options|verify`, `POST /api/signout`
 - rooms (WebSocket): `/api/rooms/<artifact>/app`, `/api/rooms/<artifact>/comments` (the agent may join comments: gated view)
@@ -66,11 +95,12 @@ App host (shell pages render from one bundle; the server decides access and pass
   `GET /api/connect/callback?state&code` (OAuth redirect target), owner: `POST /api/artifacts/<n>/versions/<v>/approve`;
   `/api/view` also returns `consent` (viewer tools of this version, asked or not) and, for the owner, `approval`
 
-Content host: `GET /_sdk/artifact-sdk.js` and `GET /c/<cap>/<path>`; everything else 404. `<cap>` =
-`<artifact>~<version>~<expiry>.<HMAC>` (12 h, and only while that version is the current one and no sharing change has
-happened since: the HMAC also covers the artifact's link token, which every `setSharing` replaces; the token is signed in,
-never carried in the URL; R2); the HMAC key is generated once and stored in the Platform DB. Document types are served only for their one use (`Sec-Fetch-Dest`): HTML only as `iframe` (the
-shell's frame), SVG only as `image`; opened top-level they answer 403 (R7).
+The content host serves `GET /_sdk/artifact-sdk.js` and `GET /c/<cap>/<path>`. Other paths return 404.
+A content URL contains `<artifact>~<version>~<expiry>.<HMAC>`. It expires after 12 hours or sooner if
+the owner changes sharing or the version falls outside the current and latest approved versions. The
+signature covers the link token without including it in the URL (R2). The signing key lives in the Platform
+database. HTML requires an iframe request and SVG requires an image request. Opening either directly
+returns 403 (R7).
 
 ### Rooms
 The bake-off protocol, unchanged for clients: send any JSON object; the server stores it and broadcasts it with `seq`, `ts`
@@ -79,18 +109,23 @@ socket (access only through the link, no grant; `Platform.access()` → `write` 
 only"); the Worker never passes on a client-sent `x-room-from` (R10). **Unless the owner turns on "link visitors may write to the
 room" for the page** (R11; `access()` → `roomWrite`): then a link visitor writes to the app room as `v:<hash of its
 __Host-visitor cookie>` (one id per browser; without the cookie one per socket), still with no comments and no tools; the
-switch and every sharing change close all app sockets (4012) so each is decided again. On every
-(re)connect and after a rollback the server sends `{type:"history", messages}`. Types starting with `$` are the platform's:
-a client sending one is disconnected (close 4003; celld 0.6.3 refuses 1003); the platform sends none since T16. **A version that
+switch closes app sockets. A sharing change closes both app and comments sockets (4012), so reconnecting
+viewers must pass the access check again. On every connection and after a rollback the server sends `{type:"history", messages}`. Types starting with `$` are the platform's:
+the room disconnects a client that sends one (4003). The platform sends none since T16. **A version that
 declares viewer tools has a read-only app room** for everyone (DoD 6, T16), and every new version closes all app sockets
 (4012) so each reconnects under the version its viewer now sees. Caps: 64 KB per message (close 4003), 100 messages per 10 s per socket (close 4008), and
 **1 MiB per live room** (close 4009 "room full"; for pi's MCP tools a tool error). Each stored row counts as it appears in the
 history frame (body + `from` + 64 bytes), so every history frame stays under 1 MiB; the archive does not count, so a rollback
 frees space, and a rollback that would restore more than 1 MiB is refused (409). R4.
-The shell owns the sockets; the artifact sees the app room only through the SDK.
+The shell owns the sockets. The artifact sees the app room only through the SDK.
+
+The room accepts ordinary WebSockets. A connected room stays awake and keeps the identity, room kind and
+rate counter for each socket in memory. Closing a socket removes those permissions before the close handshake
+finishes, so queued frames cannot write under an old grant. A reconnect gets a fresh decision and history
+from SQLite. A room without connected clients can go idle.
 
 ### Comments and pi (chunk 4)
-`comments:<artifact>` is a room like the app room, but the Worker marks it (`x-room-kind`, kept in the socket attachment)
+`comments:<artifact>` is a room like the app room, but the Worker marks it (`x-room-kind`, kept in the socket session)
 and the room runs every message through `checkComment()` (`src/worker/comments.js`): `comment {id, text, version?, forPi?}` by the
 owner or an invited guest (`forPi: false`, owner only: "Send to agent" unticked); `forward {comment}` by the owner only; `reply {comment, text}` and `resolve {comment}` by pi only,
 on a thread pi can see. Anything else closes the socket (4003) and is not stored. Writers: the shell (people) and the
@@ -126,7 +161,7 @@ the Worker checks access, that the **served** version's manifest declares the to
 Platform object runs the call and logs it.
 - **The owner's config, not the manifest, says where MCP servers are** (`infra/*.mcp.json`):
   `{"<server>": {"url", "auth": "none"|"oauth", "oauthOrigins"?}}`. A manifest tool names a configured server (publish refuses
-  others). Production: `infra/prod.mcp.json` (the Studio fixture on 127.0.0.1:8220 via Docker's host gateway, + Attio).
+  others). Production reads `infra/prod.mcp.json`.
 - **Owner tools** (`binding: owner`) are named queries with pinned `args`; they run on the owner's account (`owner` connection, or
   none for `auth: none` servers). **Viewer tools** run on the signed-in viewer's own connection, only after that viewer's consent
   for this version, and make the page's room read-only (DoD 6, T16). **Both kinds** run for the owner and for guests with a grant
@@ -143,6 +178,13 @@ Platform object runs the call and logs it.
   answer; "not now" answers `declined` to the page without calling anything.
 - **Call log**: `tool-call` events (`/api/events?artifact=`): tool, server, binding, `account` (`owner via studio`,
   `g:<id> via items`), ok/error, duration.
+
+### Errors across object calls
+
+When an HTTP or MCP request crosses a Durable Object boundary, workerd drops custom error properties.
+`UserError` carries a status in the name of a `DOMException`. The Worker recognizes its own local refusals
+and that name on remote exceptions. HTTP callers get the intended status and message. MCP callers get
+a tool error. Other exceptions go to the server log and return a generic 500.
 
 ## Security model
 
@@ -164,10 +206,13 @@ same-site` for the frame request, tested).
 - **Agent (pi):** `Authorization: Bearer <AGENT_TOKEN>` → identity `agent`: list, details, publish, the MCP endpoint, and
   its gated view of each comments room (see *Comments and pi*); nothing else; refused entirely on Funnel traffic.
 - **Guest:** passkey (WebAuthn, `@simplewebauthn/server` 14.1, discoverable credential, rp = app host) registered through a
-  one-use invite link (14 days; only the registration whose `UPDATE` marks the invite used gets the grant, R8). Ceremonies
-  in progress are rows in `challenges`: expired rows go on every insert and at most 1,000 stay pending (the oldest make
-  room, R5), since anyone can start one; the same `__Host-session` cookie with subject `g:<id>` (HttpOnly, Secure,
-  SameSite=Lax, host-only, 30 days, stored hashed). A signed-in guest accepts further invites without a new passkey.
+  one-use invite link (14 days). An atomic update claims the invite once (R8). Sign-in and registration
+  share a SQLite table of challenges, so an idle eviction during a prompt is harmless. A challenge lasts
+  five minutes. Verification consumes it in one database operation, even if the answer is wrong. Each
+  new prompt clears expired rows and keeps at most the newest 1,000 pending challenges including itself.
+  A successful sign-in sets the same `__Host-session` cookie with subject `g:<id>` (HttpOnly, Secure,
+  SameSite=Lax, host-only, 30 days, stored hashed). A signed-in guest can accept another invite without
+  registering a new passkey.
 - **Link viewer:** no identity at all: the link token (`?k=`, 32 chars) on every request; **views only** (the owner's spec): a read-only room socket, no tools, no comments (R10); app-room writes only while the owner's per-page switch is on (R11). The same holds for a signed-in guest who opens a page
   through its link without a grant for it; invited guests on a link-mode page keep writing. Every sharing change makes a new token (valid as a link only in `link` mode), so a revoked
   link stays dead and old file URLs end with it (R2).
@@ -179,7 +224,7 @@ writing and their tools); `private` → owner (and agent) only. No
 access answers 404 (existence is not revealed). Owner tools run only their pinned arguments (`args` in the manifest);
 any arguments from the page are refused (`args_pinned`).
 
-**Trust boundary: celld must only be reachable through tailscaled.** Anyone who can send requests to celld directly can
+**Only Tailscale should reach the production Worker.** Anyone who can send requests directly to workerd can
 forge the identity header at the sign-in route. Prod publishes no host port; the only other client of
 `artifacts-app:8080` is the usercontent container's tailscaled. Local mode publishes `127.0.0.1:8341` for the tests (the
 test proxy plays tailscale serve, including TLS).
@@ -187,7 +232,8 @@ test proxy plays tailscale serve, including TLS).
 **Cross-origin writes (CSRF / cross-site WebSocket):** every non-GET request and every WebSocket handshake on the app host
 must carry `Origin == APP_ORIGIN` (or no Origin: a non-browser client, which holds no ambient credential) and no
 `Sec-Fetch-Site` other than `same-origin`/`none` (so `same-site`, i.e. a request from the content host, is refused
-too). GET routes have no side effects. `Referrer-Policy: no-referrer` on every response of both hosts.
+too). The OAuth callback completes an existing flow on GET. A writable visitor page can also set a visitor cookie.
+Both hosts send `Referrer-Policy: no-referrer`.
 
 **The artifact sandbox:** `/v/<artifact>` embeds `<iframe sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer">`
 from the content host (another origin; same site in production, see above).
@@ -211,14 +257,18 @@ from the content host (another origin; same site in production, see above).
   `tools.call` (tool name URL-encoded into `/api/tools/<artifact>/<tool>`; the server checks the manifest) and
   `comment.pick` (only in comment mode: text and box pre-fill a composer the viewer must still send; comment pins). Anything else is dropped. There is no path from the artifact to the comments room.
 
-**MCP egress (chunk 3):** the only outbound network code is the Platform's MCP client. Its one `fetch` (`gatewayFetch`) allows
-exactly the configured origins of the server being called (its URL's origin + `oauthOrigins`) and never follows redirects
-(`redirect: "manual"`; the SDK refuses a cross-origin redirect). Tested: a configured server whose OAuth metadata names another
-origin, and one that redirects everything there, reach nothing off the list (`egress-denied` event + log line); negative
-control: without the check the off-list origin is contacted. Artifacts still have no network at all (content CSP).
-**Tokens** never reach the shell or the artifact: the page gets tool results only; no route returns a token. At rest they are
-sealed with a key from a secret file that is not in the data volume (grep of the volume for the known test tokens finds
-nothing; the same grep finds the artifact's name, and finds a token with encryption patched out).
+**Outbound requests.** The Platform MCP client uses `gatewayFetch` for both tool calls and OAuth. It allows
+the selected server's origin and its declared `oauthOrigins`, with an exact scheme, hostname and port match.
+Redirects are handled manually. This check also applies when a server supplies OAuth discovery URLs.
+
+workerd normally permits outbound connections to public IPs. For a server configured at
+`host.docker.internal` or `gateway.docker.internal`, `scripts/workerd-config.mjs` generates a configuration
+that additionally permits the selected gateway's IPv4 address only. The local Docker tests use their fixture
+gateway and native tests use loopback. The origin check still applies to every MCP request.
+
+**OAuth tokens** stay in the Platform object. Tools return results to the page. The database stores each
+connection encrypted with the separate token key. Tests scan the store for known test tokens and check that
+the scanner also finds a known artifact name.
 **OAuth callback** is the one GET with an effect; it completes only a flow started by the same signed-in subject (`state`
 bound to the row, 10 min, single use).
 
@@ -250,18 +300,17 @@ site), which is why the Origin check, not SameSite, is the guard.
    invited guests, to revisit 🔁** (a leak needs a malicious page from his own agent).
 2. **Same-origin self-navigation:** `frame-src` allows the frame to navigate within the content host, so data in such a URL
    reaches only the platform's own content host (404, not logged, not readable by artifacts); shown by a probe. Not a leak to a third party.
-3. **celld 0.6.3 is not a hostile multi-tenant boundary** (W2a note). v1 runs only platform code, so this matters only if
-   agent-written server code arrives later.
+3. **Server isolation.** Only Salon's Worker runs in workerd. Artifact code runs in the browser. Running
+   untrusted server code would require a separate isolation review.
 4. **Content capability URLs** are bearer links: anyone holding one can read that version's files (not the room) for up
-   to 12 h, and only while that version is current and the sharing unchanged. They appear only in the shell page of a viewer
+   to 12 h, while the version is current or the latest approved version and sharing stays unchanged. They appear only in the shell page of a viewer
    with access. A file URL opened top-level serves no HTML or SVG (R7), but its JS/CSS/JSON/text answer as text.
-5. **Owner identity depends on I4 (chunk 1, not yet run):** if tailnet requests to the Funnel name arrive without the
-   login header, the owner needs the passkey fallback from the spec. Not built. Also unchecked: that the owner's tailnet
-   devices reach the Funnel name over the tailnet (MagicDNS) and not through public ingress. Since R1 this decides all
-   owner access, not only actions: a request from the owner's device that arrives as Funnel traffic is "not signed in".
+5. **Owner access depends on the tailnet route.** The app must receive the owner's login header over the
+   tailnet. A request that arrives through public ingress cannot use an owner session. The local test proxy
+   models those paths, so check both hostnames and owner access on the actual deployment too.
 6. **The local test hosts depend on public DNS** (`*.localtest.me` → loopback, someone else's zone). Global setup refuses
    to run unless both names resolve to `127.0.0.1`/`::1` only, so the tailnet marker and cookies cannot leak to another
-   host; without DNS the suite cannot run. The real `*.ts.net` run (chunk 1 / 6) is still needed for Tailscale itself.
+   host; without DNS the suite cannot run. The proxy cannot check a deployment's Tailscale configuration.
 7. **All artifacts share the content origin and its storage** (spec): artifact A can read or plant data in B's
    `localStorage`/IndexedDB/cookies on the content host. It follows from the shared origin; not tested separately.
    Nothing of the platform is stored there.
@@ -269,8 +318,8 @@ site), which is why the Origin check, not SameSite, is the guard.
    total is capped (1 MiB per live room, R4), which turns the old growth problem into an availability one: **anyone who
    may write to a room (the owner, pi, invited guests; link visitors only while the owner's switch is on, R11) can fill it in seconds, and then
    nobody can write until the owner rolls back** (accepted, R4). The comments room likewise (invited
-   guests). No per-identity limit across sockets (brief). celld 0.6.3
-   closes a refused socket at once, so a client still sending megabytes may see 1006 instead of 4009 (nothing is stored).
+   guests). A sender with a large upload already in flight may miss the close frame. The storage cap
+   holds even if the client never receives code 4009.
 9. **A forwarded guest comment is a prompt for pi.** the owner's forward is the only gate; the text reaches pi as a user
    message (quoted, labelled "by a guest, forwarded by the owner"). The agent token sits in pi's environment, where any tool
    pi runs can read it (it works only from the tailnet).
@@ -279,18 +328,13 @@ site), which is why the Origin check, not SameSite, is the guard.
    artifact gets none of its comments; following never stops another session (DECISIONS.md A3, A14).
 11. **pi's socket learns that the comments room changed** (it gets a frame after every append, also a guest comment's),
    though not what changed.
-12. **Containers on the Studio reach the owner's tailnet through the host.** A plain container under Docker Desktop on
-   the host opened TCP 22 on other tailnet devices and the host itself via their 100.x addresses (probe). Joining the containers as tagged tailnet nodes does not change this: their traffic can leave through the
-   host's Tailscale with the host's rights. The platform's own code is what runs in the container (artifacts run in
-   browsers), so this matters on a server-side compromise (celld or platform code). Closing it needs egress filtering
-   for the containers (e.g. no route to 100.64.0.0/10). **Accepted by the owner, to revisit 🔁**.
-
-13. **One cookie from an artifact can sign a viewer out of the app host** (review F5, minor). An artifact on the content
-   host sets a cookie with a non-ASCII byte for the parent domain both hosts share; celld 0.6.3 then drops the whole
-   `Cookie` header before the Worker sees it, so the viewer looks signed out until they delete that cookie by hand. The Worker cannot repair it. Closed
-   structurally only by a content origin that cannot set cookies for the app host (an opaque-origin iframe or another
-   registrable domain); upstream bug report filed: [denoland/celld#327](https://github.com/denoland/celld/issues/327).
-
+12. **The container may have network access beyond the Worker.** The MCP origin checks and workerd's
+    network settings apply to the Worker. They do not restrict other container processes or the Docker host.
+    Check those routes separately, especially when the host can reach the tailnet.
+13. **Cookie handling depends on both hosts and the runtime.** The Worker recognizes the exact
+    `__Host-session` cookie name (R9). The old runtime could discard an entire cookie header containing
+    a non-ASCII byte ([celld issue 327](https://github.com/denoland/celld/issues/327)). That observation
+    was specific to celld. Keep testing the shared-domain cookie boundary on runtime changes.
 14. **Any program or container on the owner's devices can sign in as owner** (review F1). The owner sign-in trusts the tailnet
    identity header, and every process on the host (pi, other containers, other user accounts) reaches the platform as
    the owner's device. So "pi is never owner" and the guest-comment forward gate are conventions, not enforced. **Accepted by
@@ -307,16 +351,26 @@ site), which is why the Origin check, not SameSite, is the guard.
     new code can show the same owner data differently (e.g. send it over WebRTC). Viewer-tool pages always wait for approval.
 18. **A configured server is trusted with what it returns** (tool results go to the page as is; `readOnlyHint` is the server's
     own claim).
-19. **celld's memory grows with the artifacts opened since the last restart.** celld 0.6.3 keeps every touched Durable Object
-    resident (idle eviction is off unless `CELLD_IDLE_EVICT_S` is set) and restarts the cells that were resident at shutdown. Near
-    the container's limit it sheds: RPCs fail with `CapacityExhausted` after 15 s and the platform answers 500. Measured locally
-    (1 GiB): one test run on a fresh volume peaks at about 735 MiB; each further run on the same volume starts higher (204 → 375
-    → 425 MiB); one run shed and failed 6 tests. `CELLD_IDLE_EVICT_S=60` did not keep back-to-back runs flat, and a jump of 300–400 MiB
-    early in each run is unexplained. **Every stack now gets 2 GiB** (one `MEM` in `scripts/stack.sh`; the numbers above are
-    from 1 GiB). A restart does not free the resident set (celld restarts the cells resident at shutdown); it helps only after
-    idle cells were evicted (an idle restart booted 0 cells). Open: the cause of the jump, and whether idle eviction belongs in prod.
+19. **Live rooms use memory while clients are connected.** workerd can unload idle objects. Ordinary
+    sockets keep their room awake until disconnect. The 1 MiB history cap bounds the live message history
+    of one room. It does not bound the number of open rooms or the total memory they use. The Docker
+    memory limit is 2 GiB (`scripts/stack.sh`).
 20. **One vote per phone is best effort** (R11). A link visitor who may write has no identity: its id is a hash of a cookie
     the platform sets, so clearing cookies, a private window, a second browser or a raw socket without the cookie (an id per
     socket) each count as a new voter, and nothing limits how many. Writes stay capped per socket and per room (residual 8):
-    while the switch is on, anyone with the link can fill the room and stop the poll until the owner rolls back. Measured by the review: one script fills a poll room in ~9 s, adding ~82 MB of disk per fill; each rollback allows another fill. The owner accepted this without a per-connection write cap ("overengineered"); fallback on stage: show of hands. Pages should
-    count the last message per `from` and treat totals as indicative. Accepted for the stage demo (the owner's decision).
+    while the switch is on, anyone with the link can fill the room and stop the poll until the owner rolls back.
+    Disk usage includes archived messages and SQLite's write-ahead logs. Pages should count the last message
+    per `from` and treat totals as indicative.
+
+## Tests for a runtime change
+
+Run the [local test suite](../README.md) with an isolated store. `tests/identity.spec.mjs` holds a real
+browser passkey response for 16 seconds, verifies sign-in and rejects a replay. `tests/review.spec.mjs`
+checks HTTP and MCP refusals, eviction of the oldest challenge and actual storage growth during 2,000
+anonymous starts. Its 8 MiB growth limit applies to that workload. Total database size depends on the stored
+data. `tests/room.spec.mjs` checks both close directions and restores history after an idle connection.
+`tests/loop.spec.mjs` checks bridge reconnects and replay.
+
+`tests/ops.spec.mjs` covers store checks and restart behavior. `tests/negative-controls.sh` uses native
+workerd to verify that removing a guard breaks its test. A migration rehearsal on a copy is a separate
+check of the data transfer.
