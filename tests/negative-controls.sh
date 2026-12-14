@@ -81,7 +81,8 @@ nc current-version-cap src/worker/platform.ts 's/    if \(a\.current_version !==
 nc canonical-cap src/worker/platform.ts 's/    try \{ if \(b64u\(fromB64u\(sig\)\) !== sig\) return null; \} catch \{ return null; \}\n//' tests/identity.spec.mjs "sharing:"
 nc invite-single-use src/worker/platform.ts 's/if \(i\.used_by\) throw/if (false) throw/' tests/identity.spec.mjs "guest registers"
 # authoring loop: the comments gate and rules, and the MCP endpoint's identity
-nc gate-filter src/worker/comments.js 's/\.filter\(\(t\) => t\.from === "owner" \|\| t\.forwarded\)/.filter(() => true)/' tests/loop.spec.mjs "DoD 7"
+# Codex · 2026-12-14T17:51Z. Match the explicit owner opt-in and forwarded guest rule.
+nc gate-filter src/worker/comments.js 's/\.filter\(\(t\) => \(t\.from === "owner" && t\.forPi\) \|\| t\.forwarded\)/.filter(() => true)/' tests/loop.spec.mjs "DoD 7"
 nc gate-for-pi src/worker/comments.js 's/\(t\.from === "owner" && t\.forPi\)/t.from === "owner"/' tests/pins.spec.mjs "pin agent toggle"  # the owner's "Send to agent" box
 nc gate-socket src/worker/room.js 's/kind === "comments" && from === "agent" \? agentItems\(all\) : all/all/' tests/loop.spec.mjs "DoD 7"
 nc gate-on-append src/worker/room.js 's/session\.from === "agent" \? agentFrame : JSON\.stringify\(stored\)/JSON.stringify(stored)/' tests/loop.spec.mjs "DoD 7"
