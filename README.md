@@ -82,10 +82,15 @@ The Worker refuses requests if the selected service lacks a required setting.
 |---|---|---|
 | `none` | none | dictation off: no microphone, the route answers 404 |
 | `assemblyai-dictation` | `ASSEMBLYAI_API_KEY` | AssemblyAI's Dictation API (EU), its cleaned-up text |
-| `openai-compatible` | `TRANSCRIBE_BASE_URL`, `TRANSCRIBE_MODEL`, `TRANSCRIBE_API_KEY` (optional) | `POST <base>/audio/transcriptions`: OpenAI (`https://api.openai.com/v1`), Groq, OpenRouter, Speaches and other local servers (no key) |
+| `openai-compatible` | `TRANSCRIBE_BASE_URL`, `TRANSCRIBE_MODEL`, `TRANSCRIBE_API_KEY` (optional), `TRANSCRIBE_LANGUAGE` (optional, e.g. `de`) | `POST <base>/audio/transcriptions` with `response_format=json`: OpenAI (`https://api.openai.com/v1`), Groq, OpenRouter, Speaches and other local servers (no key) |
 
 `openai-compatible` sends the browser's clip as is, WebM (Chrome, Helium) or MP4 (Safari): OpenAI and Groq take both; some self-hosted servers take
-only WAV. Local stacks use `assemblyai-dictation` against the fake the tests start on proxy port + 9 (`ASSEMBLYAI_DICTATION_ORIGIN`, `TRANSCRIBE_BASE_URL`;
+only WAV.
+**Self-hosted on Apple silicon**: `mlx_audio.server` (`pip install "mlx-audio[server]"`) with
+`TRANSCRIBE_MODEL=mlx-community/cohere-transcribe-2.0-nano-8bit` works, WebM and MP4 alike, ~0.1 s per short clip, no key (from the Docker stack:
+`TRANSCRIBE_BASE_URL=http://host.docker.internal:<port>/v1`). Its first request downloads the model (76 s here; the Worker waits 90 s): send one
+request before the first dictation. Set `TRANSCRIBE_LANGUAGE`, or it assumes English. Cohere's clean mode (no "um") is not reachable over its HTTP API.
+Local stacks use `assemblyai-dictation` against the fake the tests start on proxy port + 9 (`ASSEMBLYAI_DICTATION_ORIGIN`, `TRANSCRIBE_BASE_URL`;
 prod leaves `ASSEMBLYAI_DICTATION_ORIGIN` unset). A local provider on the Docker host can use
 `host.docker.internal` or `gateway.docker.internal`. Only the selected provider and the configured MCP
 servers determine whether workerd gets the extra gateway address. Use the same alias for both.

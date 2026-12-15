@@ -84,13 +84,17 @@ export const TRANSCRIBERS: Transcriber[] = [
 
   // any OpenAI-compatible /audio/transcriptions (OpenAI, Groq, Speaches, OpenRouter, …): multipart `file` with the clip's own type and
   // `model`; "Bearer <TRANSCRIBE_API_KEY>" only when the key is set (local servers need none). The file is named clip.<subtype>
-  // (clip.webm, clip.mp4): OpenAI tells the format by the file name's extension
+  // (clip.webm, clip.mp4): OpenAI tells the format by the file name's extension. response_format=json always: OpenAI's default, while
+  // mlx-audio's is NDJSON lines; `language` only when TRANSCRIBE_LANGUAGE is set (ISO 639-1, e.g. de; without it mlx-audio's Cohere
+  // model assumes en). Measured against mlx-audio 0.6.10, 2026-12-11.
   {
-    name: "openai-compatible", settings: ["TRANSCRIBE_BASE_URL", "TRANSCRIBE_MODEL", "TRANSCRIBE_API_KEY?"],
+    name: "openai-compatible", settings: ["TRANSCRIBE_BASE_URL", "TRANSCRIBE_MODEL", "TRANSCRIBE_API_KEY?", "TRANSCRIBE_LANGUAGE?"],
     async transcribe({ audio, type, settings, signal }) {
       const form = new FormData();
       form.append("file", audio, `clip.${extension(type)}`); // the Blob carries the clip's own type
       form.append("model", settings.TRANSCRIBE_MODEL);
+      form.append("response_format", "json");
+      if (settings.TRANSCRIBE_LANGUAGE) form.append("language", settings.TRANSCRIBE_LANGUAGE);
       const headers: Record<string, string> = settings.TRANSCRIBE_API_KEY ? { authorization: `Bearer ${settings.TRANSCRIBE_API_KEY}` } : {};
       return post("the transcription service", `${settings.TRANSCRIBE_BASE_URL.replace(/\/+$/, "")}/audio/transcriptions`,
         { headers, body: form, signal }, settings, (b) => b?.text);

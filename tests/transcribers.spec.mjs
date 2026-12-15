@@ -131,6 +131,15 @@ test("openai-compatible names the file after the clip's type: clip.webm, clip.mp
   expect(fake.calls.map((c) => [c.fileName, c.audioType])).toStrictEqual([["clip.webm", "audio/webm;codecs=opus"], ["clip.mp4", "audio/mp4"]]);
 });
 
+// Every run of the kit above also checks response_format=json (the fake's rules)
+test("openai-compatible asks for JSON always, and sends `language` only when TRANSCRIBE_LANGUAGE is set", async () => {
+  for (const env of [{}, { TRANSCRIBE_LANGUAGE: "de" }]) {
+    const t = transcriber({ ...CONFIG, ...env, TRANSCRIBER: "openai-compatible" });
+    expect(await t.entry.transcribe({ audio: clip(), type: clip().type, settings: t.settings, signal: AbortSignal.timeout(90_000) })).toStrictEqual({ text: "Make the heading blue." });
+  }
+  expect(fake.calls.map((c) => [c.responseFormat, c.language, c.problems])).toStrictEqual([["json", null, []], ["json", "de", []]]);
+});
+
 test("the clip's media type: audio only, as sent (review astra L3)", () => {
   for (const ok of ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg; codecs=opus", "AUDIO/WAV"]) expect(audioType(ok), ok).toBe(ok);
   for (const bad of [null, "", "application/json", "audio/", "audio", "text/plain;x=audio/webm", "audio/webm\u0000", "video/webm"]) expect(audioType(bad), String(bad)).toBeNull();
