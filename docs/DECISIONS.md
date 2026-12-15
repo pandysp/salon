@@ -6,6 +6,23 @@ Salon runs each published page (an *artifact* in the API) in the viewer's browse
 - Each page has two **rooms**, one Durable Object for shared page state (`app`) and one for discussion (`comments`).
 - **Negative controls** in `tests/negative-controls.sh` remove one guard at a time and require its test to fail.
 - **Residual risks** refer to the numbered list in [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Owner**: anyone signing in from a Tailscale login listed in `OWNER_LOGINS`. Entries saying *the owner decided* or *the owner chose* record the owner's own product decision.
+- **Guest**: a person the owner invited, signed in with a passkey (D4). **Link visitor**: anyone opening a shared link without signing in (R10).
+- **Tailnet**: the owner's private Tailscale network. **Funnel**: Tailscale's public entry. Funnel requests never get owner or pi rights (D6, R1).
+- **Gate**: the rule that decides which comments pi sees (A2). The owner **forwards** a guest comment, or a **held** owner comment (sent with *Send to agent* off), to pass it to pi.
+- **Cursor**: the last comment sequence a pi session has received (A3).
+
+| Prefix | Section |
+|---|---|
+| RT | [Runtime change](#runtime-change-on-2026-12-14) (overrides older entries) |
+| D, L | [Core platform](#core-platform) and local stacks |
+| A | [Authoring loop and pi](#authoring-loop-and-pi) |
+| R | [Security hardening](#security-hardening) and [link visitor room writes](#link-visitor-room-writes) |
+| T | [Tools and MCP](#tools-and-mcp) |
+| P | [Request, response and storage limits](#request-response-and-storage-limits) |
+| E | [Anchors and re-anchoring](#anchors-and-re-anchoring-sdk) |
+| C | [Comments UI, thread menu and dictation](#comments-ui-thread-menu-and-dictation) |
+| X | [Access boundaries and pi gate edges](#access-boundaries-and-pi-gate-edges) |
 
 ## Runtime change on 2026-12-14
 
@@ -26,17 +43,28 @@ The owner chose to move Salon from celld (its previous Cloudflare Workers runtim
 
 ## Earlier decisions
 
-The runtime decisions above take precedence. RT1–RT2 replace celld deployment
-details in D11, L2 and P3. RT3 and RT8 replace P4 and P5 while keeping R5's cap.
-RT4 replaces A13. RT5 changes how rooms enforce T16, R11 and X1. RT6–RT7 update
-T2 and T3. RT9 preserves ingress routes. RT10 updates C10.
+The runtime decisions above take precedence:
+
+| Earlier entry | Changed by |
+|---|---|
+| D11, L2, P3 (celld deployment details) | RT1, RT2 |
+| P4, P5 (R5's cap stays) | RT3, RT8 |
+| A13 | RT4 |
+| T16, R11, X1 (how rooms enforce them) | RT5 |
+| T2, T3 | RT6, RT7 |
+| Ingress routes | RT9 (preserved) |
+| C10 | RT10 |
 
 Measurements on celld describe the old runtime. For test resets see the
-[current local instructions](../README.md#local-tests). Test names below
-are searchable parts of their titles. The counts record the checks behind each decision.
-A caught mutation means a test failed when the corresponding rule changed.
+[current local instructions](../README.md#local-tests).
 
-IDs stay stable across code and tests. D14 is covered by R10, R3 by R2 and T14 by L3.
+Test names below are parts of test titles; search for them in `tests/`. **Controls** are
+entries in `tests/negative-controls.sh`. Counts such as `(4/4)` record the checks behind a
+decision. A caught mutation means a test failed when the corresponding rule changed.
+Titles and controls also carry short codes (`F4`, `B1`, `H1`, `M3`, `review 4`, `astra-*`,
+`r3-*`, `DoD 7`, `use case B`). They are search keys, nothing more.
+
+IDs stay stable across code and tests. Three retired numbers are discussed in other entries: D14 in R10, R3 in R2 and T14 in L3.
 
 ## Core platform
 
@@ -51,7 +79,7 @@ IDs stay stable across code and tests. D14 is covered by R10, R3 by R2 and T14 b
 | D7 | **Check every app request except GET and HEAD, plus every WebSocket upgrade.** A supplied `Origin` must match `APP_ORIGIN`. Only owner sign-in requires it (D20). `Sec-Fetch-Site` must be absent, `same-origin` or `none`. | Both hosts share a site. `ts.net` is a public suffix, so the registrable domain is `<tailnet>.ts.net`. Non-browser clients can omit Origin. GET can finish OAuth (T4) or set a visitor cookie (R11). | Relying on `SameSite` cookies alone leaves the app exposed to the content host. |
 | D8 | **Content capabilities live in the URL path** (`/c/<artifact~version~exp.sig>/…`, HMAC-SHA256, ≥128 bits, 12 h TTL) and stay valid only while that version is current (or latest approved, `T6`). The signing key is generated once in the Platform DB. | Same unguessable, access-checked guarantee as a random per-version token, plus expiry and no extra table. A path prefix keeps relative URLs inside bundles working. | Storing a random token per version (no expiry). Passing the token in a query string (breaks relative URLs). |
 | D9 | **Shell and artifact talk over a `MessageChannel`** created after the SDK's `hello`. The shell limits requests to five message types (`room.send` for the app room only, `tools.call` and comment messages). | One private port per iframe load prevents origin confusion on later messages and limits what the page can ask for. | Plain `postMessage` with per-message origin checks. |
-| D10 | **Reserve `$`-prefixed room message types for Salon.** A one-line check closes a client socket with `4003` before storing or broadcasting such a frame. | Future control frames cannot collide with stored page messages. The shell always rereads `/api/view`. It never trusted the old `$platform` events, broadcast without storage. T16 now closes sockets on version changes and sends no event. | A separate control socket. |
+| D10 | **Reserve `$`-prefixed room message types for Salon.** A one-line check closes a client socket with `4003` before storing or broadcasting such a frame. | Future control frames cannot collide with stored page messages. Version changes close sockets instead of sending an event (T16), and the shell rereads `/api/view` on reconnect. | A separate control socket. |
 | D11 | **Pre-bundle the Worker with esbuild** into `app/worker.js`, inlining shell JS/CSS and the SDK. | One file deploys without `node_modules`. celld re-bundled it unchanged. | Letting celld bundle `src/` required `node_modules` in the image. |
 | D12 | **Bundles allow text files only** (`html`, `js`, `css`, `json`, `svg`, `txt`). | Limits validation in v1. Images can use `data:` URIs or inline SVG. | Accepting base64 binary files. |
 | D13 | **Rollback restores app-room state to `seq <= vK.room_seq`**. Later live messages move to `archive`, and archived messages with `seq <= room_seq` move back to live. Nothing is deleted and `seq` values are never reused (`AUTOINCREMENT`). | Makes rollbacks reversible (`v2 → v1 → v2` restores v2 messages) and keeps `archive` equal to what is currently rolled away. | Archive-only rollback (rolling forward could never restore archived messages). |
@@ -71,7 +99,7 @@ Set `CORE_STACK_NAME`, `CORE_PROXY_PORT` and `CORE_UPSTREAM_PORT` for each stack
 | # | Decision | Why | Alternatives considered |
 |---|---|---|---|
 | A1 | **The room checks every comment write** with `checkComment` in `src/worker/comments.js`, including MCP writes. The owner and invited guests can comment, reply and resolve. Only the owner can forward a guest or held owner message, once until a guest edit clears approval (X4). pi can reply and resolve only on visible threads. Unknown fields drop. IDs must be new. | The original tests caught four raw-socket refusals, including a guest's own forward and a forged pi reply. | Trusting shell controls would let a socket bypass them. Human replies and owner resolution were initially excluded as unused, then enabled by C1. |
-| A2 | **One function, `agentItems(messages)`, defines pi's view.** It includes owner messages sent to pi, forwarded items, pi's replies and resolution status. The same rule governs socket history on connect and after each append, `get_comments`, reply and resolve rights, and the shell's `@pi` badges. | `openedSeq` marks when a thread becomes visible, even long after a guest wrote it. `seq` tracks the latest request or visible change (C7, X5). A late forward crosses the saved replay position. | Separate push and pull filters or per-item frames with their own filter could diverge. |
+| A2 | **One function, `agentItems(messages)`, defines pi's view.** It includes owner messages sent to pi, forwarded items, pi's replies and resolution status. The same rule governs socket history on connect and after each append, `get_comments`, reply and resolve rights, and the shell's `@pi` badges. | One rule keeps push, replay and `get_comments` in agreement. `openedSeq` is when pi could first see a thread: its own sequence, or the forward's for a guest or held comment. `seq` is the latest request or visible change (C7, X5), never below `openedSeq`. So a guest comment forwarded long after it was written still lands above pi's saved cursor. | Separate push and pull filters or per-item frames with their own filter could diverge. |
 | A3 | **Each pi session follows only pages it publishes or follows explicitly** (A14). `appendEntry("artifact-follow")` restores them on resume. Sessions share the last delivered sequence (cursor) by full origin and page in `integrations/pi/artifact-bridge.state.json`. | One installation can run many sessions. A fresh session receives no comments automatically until it adopts a page, then catches up on pending work even from periods with no followers. A new origin starts a fresh replay of open threads. | Following every saved page starts work in every session. Keys using just the page or omitting the port can hide work across stacks. Auto-follow on `get_comments` requires intercepting MCP results. |
 | A4 | **pi writes replies and resolves through the Worker's MCP tools in `comments:<artifact>`** (`Room.postComment("agent", …)`), subject to the same rules and gate as sockets. Trusted writers are the shell (people) and the Worker (pi), never artifact code. | Keeps untrusted artifact code out of the comments room without needing a browser for pi. | Storing pi replies outside the room (two sources of truth). Direct socket writes would pass the same checks, but MCP is the documented path. |
 | A5 | **Use stateless JSON-RPC at `POST /api/mcp`** with the tailnet agent token only. GET returns `405`. No event stream (SSE) or sessions. Tools call `Platform.publish`, `listFor`, `access`, `Room.postComment` and `agentView`. | The ~30-line design passed tests with the official SDK client and a `pi mcp list` check on pi 1.6. | The `@modelcontextprotocol/sdk` server adds bundle weight and Node-only transports. No browser client needs owner-cookie access. |
@@ -203,19 +231,19 @@ or a second request to confirm that the `(subject, server)` queue resumes.
 ## Anchors and re-anchoring (SDK)
 
 An anchor describes the element, text or area a person picked. The SDK finds it again after a layout change or republish.
-The cases in `tests/fixtures/anchors/` cover specific outcomes. The mechanisms for hover, selection, region reconstruction and layout tracking are inferred.
+The cases in `tests/fixtures/anchors/` (the *vectors* in test titles) fix specific outcomes. Hover, selection, region reconstruction and layout tracking are inferred, not fixed by them. Tests named `… the vectors leave open` cover those rules (E4, E7, E10).
 
 | # | Decision | Why | Alternatives considered |
 |---|---|---|---|
 | E1 | **Ship one classic script** at `/_sdk/artifact-sdk.js`. `scripts/build.mjs` uses esbuild (D11) to bundle `artifact-sdk.js` and the ES module `src/sdk/anchor.js` into one IIFE. | Tests import the same module. Read the API comments in source because the bundle strips them. | Concatenation precludes test exports. Copies drift. A second script tag changes every artifact. |
 | E2 | **Run Playwright project `anchors` without a stack.** `NO_STACK=1 npx playwright test --project anchors` runs `tests/anchors.spec.mjs` and `tests/anchors-ranges.spec.mjs` against local fixtures. | One config serves all projects. Project selection alone still runs global setup. | Require a live stack or move the check into a setup project. The latter affects all core tests because the runner hosts the proxy and passes its secret to workers through the environment. |
-| E3 | **Walk up to the first shown element** after the hidden-content and SVG checks. Each skipped node must be visible, use `display: contents` and have a parent outside the closed-container list. | Checking the shown element’s parent too loses the name of a closed `<details>` summary. | Fixtures allow both readings of four other rules. Include `foreignObject` itself, fall through empty label text to the placeholder, use caption `textContent` and slice signatures at 4,096 units. Excluding self, stopping at an empty label, another caption source or a surrogate-safe cut also passed. |
+| E3 | **Walk up to the first shown element** after the hidden-content and SVG checks. Each skipped node must be visible, use `display: contents` and have a parent outside the closed-container list. | Checking the shown element’s parent too loses the name of a closed `<details>` summary. | Fixtures accept two readings of four other rules. Chosen: include `foreignObject` itself, fall through empty label text to the placeholder, use caption `textContent` and slice signatures at 4,096 units. Also passing: excluding self, stopping at an empty label, another caption source or a surrogate-safe cut. |
 | E4 | **Test capture rules separately** in `spec rules the vectors leave open`. | Ten mutations passed every fixture. The spec checks route cutoff at `?`, lone surrogates, closed containers, SVG `foreignObject` bounds and text, design mode, `aria-level`, zero-size targets, scrolling element and scroll height. | Leave the rules untested or add more fixtures. |
 | E5 | **The owner decided to match Claude’s re-anchoring exactly.** `resolveAnchor` starts fresh on every lookup. A hidden match gets neither marker nor fallback. Invalid selectors fall through to search. `[data-uncommentable]` includes the element itself. | A path cut at 1,000 units can end mid-selector. Throwing also breaks the empty background path. All 29 cases passed. Reversing any of the three rules failed its cases.<br>**Checks.** `e5-found-by-search-*`, `e5-invalid-path-cut-at-1000-*` and `e5-copy-*-uncommentable*`. | A mutation-invalidated cache has to return the same answer as a fresh lookup. |
 | E6 | **Answer each `comment.locate` in comment mode** and replace the watched set. Watch document children, attributes, text, resize and capture-phase scroll, including inner scrolling. Turning mode off clears the set, stops observers and silences pending frames. Off-mode requests warn and drop. | A nonempty set shares one `requestAnimationFrame` callback. It recomputes positions and sends `comment.located` only when the JSON changes, at most once per frame for these updates. | Polling or per-anchor `ResizeObserver`s, which miss position-only shifts. |
 | E7 | **Test 19 scenes** in `re-anchoring rules the vectors leave open`. Omit a redundant bare `#id` match at fingerprint distance `d ≤ 20`. | Rule 3a excludes bare IDs and 3b needs `d > 20`, so 3c returns the same hit.<br>**Checks.** Four of 14 predictions escaped 23 initial cases (exact hit, bare ID, tag without fingerprint and hidden-hit fallback). The expanded tests caught 38/38 mutations including comment mode. | Keep an unobservable branch or leave the other rules untested. |
 | E8 | **Use pointer events for ranges and regions.** In comment mode `pointerdown` stops propagation immediately. Only a region drag cancels the default action. | Pointer events preserve fractional, float32-like coordinates. Plain clicks retain whole pixels. All 43 range and region cases passed. | Mouse events round coordinates. Cancelling every press prevents text selection. |
-| E9 | **Omit three redundant guards.** Cap quotes at 512 UTF-8 bytes. Cancel `pointerdown` for region drags. | Byte count is at least the UTF-16 unit count. In Chrome 157 the cancelled press already suppressed `mousedown`, selection and focus changes. | Keep a 512 UTF-16 unit cap, cancel `mousedown` and block `selectstart`/`dragstart` for symmetry. |
+| E9 | **Omit three redundant guards.** Cap quotes at 512 UTF-8 bytes only, with no extra UTF-16 unit cap. For region drags cancel only `pointerdown`, not `mousedown`, `selectstart` or `dragstart`. | Byte count is at least the UTF-16 unit count. In Chrome 157 the cancelled press already suppressed `mousedown`, selection and focus changes. | Keep a 512 UTF-16 unit cap, cancel `mousedown` and block `selectstart`/`dragstart` for symmetry. |
 | E10 | **Test range and region rules beyond the fixtures.** Line proximity uses `max(2 px, half the line rect height)`. Span rectangles need a shown start parent or a `display: contents` parent with a shown child. Losing focus during a drag or cancelling a live drag suppresses the next click. | Fixtures alone missed 33 of 79 mutations. Separate tests cover ranges, pick points, drag guards, the container walk, labels and spans.<br>**Checks.** The `the vectors leave open` tests caught 77/77 mutations, 74/74 without `comment.drawBox` and 73/73 without `regionBox`. Two host-box cases still call the pick rules directly. `a drag below a short page is a background region` checks two drags covering under 85% overlap and a narrow fixed-height root with overflow. Chrome runs without `--hide-scrollbars` to test coordinates because the scrollbar captures real presses. | Leave uncovered branches untested. |
 | E11 | **Hide hover outlines after a pick until movement of at least 1 px.** Track rest position on `mousemove` and `pointerup` because region drags lack `mousemove`. | Chrome can emit synthetic moves after layout changes. Mouse coordinates are whole pixels and pointer coordinates can be fractional.<br>**Checks.** `after a pick the hover frame stays away until the pointer moves` (4/4). | Restore on every move, have the shell reach into an inaccessible frame or add a protocol message. |
 | E12 | **Hide the selection with `::selection { background-color: transparent !important }`.** Restore it when `comment.locate` drops the draft, on the next press or key in the frame, or on selection change. | Escape leaves text selected. Overlong quotes lack a draft lookup, so the selection stays hidden until interaction or selection change. Pressing selected text starts Chrome’s text drag.<br>**Checks.** `after a text-range pick the selection is hidden, not cleared` compared pixels with absent and visible selections (7/7). | Clearing and restoring fires two state changes. A composer-close message adds protocol. Waiting only for interaction leaves the selection invisible after Escape. |
@@ -360,13 +388,14 @@ refusals and offline notices. Controls include `edit-author-only`, `move-by-pick
 `delete-applied`, `r3-m1-move-confirmed` and `r3-m2-edit-states`. The bridge
 control `bridge-thread-changed` runs manually.
 
-**Replay evidence.** In `tests/smoke/anchors-smoke.mjs`, one pi session using
-Sonnet 5.5 across two pages (`twocards-smoke` and `menu-smoke`) changed only the second Vote button and shortened
-only the selected sentence. An edit changed a red heading (v2) to blue (v3).
-Control A appeared in v4. B’s approval and deletion arrived as two messages
-in one turn. B stayed absent for 60 s and pi never resolved a thread. This
-covers simultaneous delivery. A separate turn acting on approval alone remains
-outside that check.
+**Replay check** (`tests/smoke/anchors-smoke.mjs`). One pi session using Sonnet 5.5
+on two pages (`twocards-smoke` and `menu-smoke`) changed only the second Vote
+button and shortened only the selected sentence. Editing the comment turned the
+red heading (v2) blue (v3). In the delete check, threads A and B each asked pi
+to wait for an OK. A got its OK and its footer appeared in v4. B got its OK and
+was deleted right after, so both arrived as two messages in one turn. B's footer
+stayed absent for 60 s, and pi never resolved a thread. A turn that receives
+only an approval is not covered.
 
 #### Dictation
 
@@ -472,19 +501,15 @@ provider and recorder checks include the off-before-read and final-size paths.
 Resetting only near the **500 MiB** test limit would require a second threshold.
 For resets use the [current local instructions](../README.md#local-tests).
 
-Historical celld results explain the isolation rule. Growth of ~16 MB per
-control accounted for 31 of 32 unclear results. Two runs caught 138/141 and
-139/142 mutations. Each had one weak check (`forward-owner-only` could get
-4003 for missing `seen`) and two stale patches (`gate-filter` and
-`guest-edit-clears-forward`). The current test sends a valid `seen` and checks
-the refusal reason. Four earlier patch mismatches involved `reply-box-hands-thread`,
-`located-exact-keys`, `reply-is-new-work` and `reply-forward-needs-thread`.
-The two shell patches were corrected before those runs.
+On celld, store growth of ~16 MB per control accounted for 31 of 32 unclear
+results. Two runs caught 138/141 and 139/142 mutations. Each missed one weak
+check (`forward-owner-only` could get 4003 for missing `seen`; the test now
+sends a valid `seen` and checks the refusal reason) and two stale patches
+(`gate-filter` and `guest-edit-clears-forward`).
 
-Manual bridge controls run outside those counts. Five failed as expected
-without their guards after three prompt strings changed, with no old strings
-remaining at that check. See `bridge-thread-changed` here and `shape-check`,
-`change-kinds-closed`, `deleted-thread-pi-had` and `deleted-boolean` below.
+Five bridge controls run manually, outside those counts, and each failed as
+expected without its guard: `bridge-thread-changed`, `shape-check`,
+`change-kinds-closed`, `deleted-thread-pi-had` and `deleted-boolean`.
 
 ## Access boundaries and pi gate edges
 
