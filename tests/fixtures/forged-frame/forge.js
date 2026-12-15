@@ -1,4 +1,5 @@
-// text-range/region messages added for chunk 3. See index.html.
+// Forged artifact frame that sends valid control messages alongside malformed comment.located and
+// comment.box payloads so tests can verify strict shell validation. See index.html.
 addEventListener("message", (e) => {
   if (e.source !== parent || e.data?.sdk !== "init" || !e.ports[0]) return;
   const port = e.ports[0];
@@ -12,10 +13,10 @@ addEventListener("message", (e) => {
       asked = m.anchors;
       if (!asked.length) return;
       port.postMessage({ kind: "comment.located", at: [
-        { id: id("good"), x: 100, y: 120 },               // the control: drawn
-        { id: id("good"), x: 300, y: 300 },               // the same id again
-        { id: "t-plain", x: 40, y: 40 },                  // a real open thread the shell did not ask about (no anchor)
-        { id: "nope", x: 40, y: 60 },                     // no such thread
+        { id: id("good"), x: 100, y: 120 },               // control: drawn
+        { id: id("good"), x: 300, y: 300 },               // duplicate id
+        { id: "t-plain", x: 40, y: 40 },                  // unrequested open thread (no anchor)
+        { id: "nope", x: 40, y: 60 },                     // unknown id
         { id: id("nan"), x: NaN, y: 80 },
         { id: id("inf"), x: Infinity, y: 80 },
         { id: id("string"), x: "200", y: "200" },
@@ -23,14 +24,14 @@ addEventListener("message", (e) => {
         { id: id("hidden-extra"), hidden: true, x: 240, y: 240 },
         { id: id("hidden-string"), hidden: "true" },
         null,
-        // text ranges (chunk 3): one valid span (the control: a highlight and a marker), then malformed spans
+        // text ranges: one valid span (control), then malformed spans
         { id: id("span-good"), x: 400, y: 150, span: { mode: "exact", rects: [rect(140, 380, 60, 16), rect(160, 380, 30, 16)] } },
         { id: id("span-mode"), x: 400, y: 200, span: { mode: "fuzzy", rects: [] } },
         { id: id("span-zero"), x: 400, y: 220, span: { mode: "exact", rects: [rect(210, 380, 0, 16)] } },
         { id: id("span-extra"), x: 400, y: 240, span: { mode: "exact", rects: [], html: "<b>" } },
         { id: id("span-rect-extra"), x: 400, y: 260, span: { mode: "exact", rects: [{ ...rect(250, 380, 10, 10), color: "red" }] } },
         { id: id("span-many"), x: 400, y: 280, span: { mode: "exact", rects: Array.from({ length: 65 }, (_, i) => rect(270, 380 + i, 1, 1)) } },
-        // saved regions (2026-12-08): one valid box (the control: drawn while its thread is open), then malformed ones
+        // saved regions: one valid box (control), then malformed boxes
         { id: id("region-good"), x: 600, y: 400, region: rect(300, 500, 120, 90) },
         { id: id("region-zero"), x: 600, y: 420, region: rect(300, 500, 0, 90) },
         { id: id("region-extra"), x: 600, y: 440, region: { ...rect(300, 500, 10, 10), corner: "nw" } },

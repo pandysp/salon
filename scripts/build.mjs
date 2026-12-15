@@ -1,5 +1,4 @@
-// Builds app/worker.js: the platform Worker with the shell bundle (Solid 2, compiled by @solidjs/compiler like the
-// authoring-loop spike's build.mjs) and the artifact SDK inlined as strings.
+// Embed the shell and SDK in app/worker.js so the image needs no node_modules.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +6,7 @@ import { build } from "esbuild";
 import { solidPlugin } from "../lib/solid-esbuild.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// the SDK: one classic script with src/sdk/anchor.js inlined (ec-impl)
+// Static pages load the SDK and anchor logic as one classic script.
 const sdk = await build({ entryPoints: [path.join(root, "src/sdk/artifact-sdk.js")], bundle: true, format: "iife", platform: "browser", write: false, logLevel: "error" });
 const shell = await build({
   entryPoints: [path.join(root, "src/shell/main.jsx")], bundle: true, format: "esm", platform: "browser", minify: true,

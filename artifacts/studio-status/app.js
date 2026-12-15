@@ -1,5 +1,4 @@
-// Calls each owner query this page knows about; a query the
-// current version does not declare shows the platform's refusal (so a guest on an older version sees "not available yet").
+// A guest may still see an older approved version whose manifest omits a query.
 const QUERIES = [["uptime", "Uptime"], ["sw_vers", "macOS"], ["list_scratch", "Scratch folders (names)"]];
 const out = document.getElementById("out");
 await window.artifact.ready;

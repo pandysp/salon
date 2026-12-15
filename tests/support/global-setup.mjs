@@ -21,7 +21,7 @@ async function startMcpFixtures() {
   for (const [name, s] of Object.entries(MCP_SERVERS)) {
     const u = new URL(s.url);
     const fixture = FIXTURES[name];
-    if (!fixture) continue; // other servers (rogue: started by its own test; attio: the real one)
+    if (!fixture) continue; // other configured servers (e.g. rogue, started by its own test)
     const log = path.join(EVIDENCE, `mcp-${name}-calls.jsonl`);
     fs.writeFileSync(log, "");
     const out = fs.openSync(path.join(ROOT, `.run/mcp-${name}.log`), "w");
@@ -38,7 +38,7 @@ async function startMcpFixtures() {
   return kids;
 }
 
-// 2026-12-14T17:26Z Codex 01a27488. Keep the existing size bound across repeated test runs on a persistent volume.
+// Guard against unbounded store growth across repeated test runs on a persistent volume.
 const MAX_STACK_DATA_MB = 500;
 function refuseGrownStack() {
   const maxMb = MAX_STACK_DATA_MB;

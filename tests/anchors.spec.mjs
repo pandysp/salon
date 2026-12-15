@@ -1,8 +1,7 @@
-// adapted from the test helpers of
-// (ec-anchors; they contain no anchor logic). Checks the capture half of src/sdk/anchor.js against the vectors (reference values;
-// wording updated). Per fixture page (tests/fixtures/anchors/*.html, its cases in
-// #anchor-cases, expected values in expected/<page>.json): path, sig, role word, name and label of every element, fingerprint
-// pairs, view keys, and click picks ({anchor, rect}). Plain pages, no platform stack: playwright test --project anchors
+// Checks src/sdk/anchor.js capture against the anchor test vectors in tests/fixtures/anchors/
+// (*.html, cases in #anchor-cases, expected/<page>.json): path, sig, role word, name, label,
+// fingerprint pairs, view keys, and click picks ({anchor, rect}).
+// Runs without a platform stack: NO_STACK=1 npx playwright test --project anchors
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,7 +24,7 @@ async function open(page, name) {
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e));
-  // each step has its own short timeout, so a hang names its step (one unexplained 90 s hang under load, 2026-12-07; 0 of 300 repeats)
+  // per-step timeouts so any hang names its step
   await page.goto(`http://anchors.test/${name}.html`, { timeout: 15_000 });
   await page.addScriptTag({ type: "module", content: `import * as api from "/anchor.js"; window.__anchorApi = api;` });
   await page.waitForFunction(() => window.__anchorApi, null, { timeout: 15_000 });
@@ -66,9 +65,8 @@ for (const name of pages) {
   });
 }
 
-// Re-anchoring (chunk 2, ec-impl; from the ec-anchors test helpers): the recorded anchor
-// saved on the page before finds its element on the page after a republish. `expected`: where the marker is expected: the element's
-// data-v, "doc" (marker at the saved document point, then also the point) or null (no marker). Salon must match it exactly.
+// Re-anchoring: anchors captured on a page find their element after a republish.
+// `expected` is the target's data-v, "doc" (saved document point), or null (no marker).
 // Cases: tests/fixtures/anchors/reanchor/{cases,expected}.json
 const REANCHOR = JSON.parse(fs.readFileSync(path.join(FIX, "reanchor", "cases.json"), "utf8"));
 const REANCHOR_EXPECTED = JSON.parse(fs.readFileSync(path.join(FIX, "reanchor", "expected.json"), "utf8")).cases;
@@ -132,8 +130,7 @@ test("SDK comment mode: hover frames the comment target, a click sends exactly {
   expect(checkAnchor(bg)).toEqual(bg);
 });
 
-// Rules of the spec that the vectors leave open (a mutation of each passed all vector tests). Expected values come from the spec
-// text (anchor-rules-spec.md), not from the reference values.
+// Additional anchor-capture rules not exercised by the vector fixtures.
 test("spec rules the vectors leave open", async ({ page }) => {
   const html = `<!doctype html><html style="height:100%"><head><meta charset="utf-8"><style>body{margin:0;font:16px/20px Arial,sans-serif}</style></head><body>
     <h1>Top</h1>
@@ -188,8 +185,8 @@ test("spec rules the vectors leave open", async ({ page }) => {
   expect(got.bgRect.height).toBe(got.scrollHeight);
 });
 
-// Markers (chunk 2): the shell's comment.locate is answered with comment.located, and answered again when the page changes,
-// once per frame and only when something moved.
+// Markers: comment.locate returns comment.located and re-emits on page changes,
+// at most once per animation frame and only when positions change.
 test("SDK markers: locate -> located; updates after DOM changes and scroll (once per frame, only on change); hidden when the element goes; only in comment mode", async ({ page }) => {
   await openSdk(page, `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font:16px/20px Arial,sans-serif}</style></head><body>
     <h1>Markers</h1><div id="top" style="display:flow-root"></div>
@@ -238,8 +235,7 @@ test("SDK markers: locate -> located; updates after DOM changes and scroll (once
   // the element is hidden: its marker is hidden, the others stay
   await page.evaluate(() => { document.querySelector("#b").style.display = "none"; });
   expect(await answer()).toEqual([{ id: "a", x: pts.ax, y: pts.ay - 50 }, { id: "b", hidden: true }, { id: "bg", x: 100, y: 600 }]);
-  // the element is gone on a page that scrolls: its path (#b, the whole path) finds nothing, so the marker sits at the saved
-  // document point (spec 5), here the point where it was made, minus the scroll
+  // element removed on a scrollable page: path (#b) misses, so the marker falls back to the saved document point minus scroll
   await page.evaluate(() => document.querySelector("#b").remove());
   expect(await answer()).toEqual([{ id: "a", x: pts.ax, y: pts.ay - 50 }, { id: "b", x: pts.bx, y: pts.by - 100 }, { id: "bg", x: 100, y: 600 }]);
   // the page stops scrolling: no saved document points any more
@@ -284,8 +280,7 @@ test("SDK markers: locate -> located; updates after DOM changes and scroll (once
   expect(await answer()).toEqual([{ id: "a", x: pts.ax, y: pts.ay + 90 }]);
 });
 
-// Re-anchoring rules the vectors leave open (a mutation of each passed every vector test). Expected values come from the spec
-// text (anchor-rules-spec.md, re-anchoring 1-5), not from the reference values. One page, one scene per rule; anchors built by hand.
+// Additional re-anchoring rules not exercised by the vector fixtures (one scene per rule).
 test("re-anchoring rules the vectors leave open", async ({ page }) => {
   await page.route("http://anchors.test/**", (route) => route.fulfill(new URL(route.request().url()).pathname === "/anchor.js"
     ? { body: fs.readFileSync(path.join(ROOT, "src/sdk/anchor.js")), contentType: "text/javascript" }
@@ -362,8 +357,7 @@ test("re-anchoring rules the vectors leave open", async ({ page }) => {
   });
 });
 
-// Markers follow layout changes that are no DOM change (observed in Claude, 2026-12-08: an <img> whose src is set 8 s after load
-// pushes the page down 240 px; with no input, the marker moves with its paragraph).
+// Markers follow layout changes that are not DOM mutations (such as a late-loading <img> pushing content down).
 test("SDK markers follow a layout change without a DOM change: an image that loads late pushes its paragraph down", async ({ page }) => {
   await openSdk(page, `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font:16px/20px Arial,sans-serif} img{display:block}</style></head><body>
     <h1>Late image</h1><img id="img" alt=""><p id="p">Alpha paragraph with enough text to fingerprint</p></body></html>`);
@@ -398,9 +392,8 @@ test("SDK markers follow a layout change without a DOM change: an image that loa
   expect((await located()).at(-1)).toEqual({ ...before, y: before.y + 240 });
 });
 
-// Markers follow content moved by a late image inside a body of fixed height (second review M5, 2026-12-08): the body's box does
-// not change, so its ResizeObserver sees nothing; the captured load does. Claude's markers follow a growing page (observed); the
-// fixed-height case is inferred.
+// Markers follow content shifted by a late image inside a fixed-height body:
+// the body box does not resize (so ResizeObserver does not fire), but the captured load event triggers relocation.
 test("SDK markers follow content moved by a late image in a fixed-height body (the body's box does not change)", async ({ page }) => {
   await openSdk(page, `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;height:100vh;font:16px/20px Arial,sans-serif} img{display:block}</style></head><body>
     <h1>Late image</h1><img id="img" alt=""><p id="p">Alpha paragraph with enough text to fingerprint</p></body></html>`);

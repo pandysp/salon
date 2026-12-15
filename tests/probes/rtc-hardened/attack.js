@@ -1,5 +1,5 @@
-// Artifact code: every bypass of remove.js the lead listed. Each one that gets a
-// constructor sends its own name as the TURN username; the probe's UDP stub records which arrived.
+// Probe artifact testing bypasses against remove.js. Each bypass that obtains a peer-connection
+// constructor sends its name as the TURN username to the probe's UDP stub.
 const out = document.getElementById("out"), res = {};
 const send = (PC, via) => { const pc = new PC({ iceServers: [{ urls: "turn:127.0.0.1:8343?transport=udp", username: "via-" + via, credential: "x" }] }); pc.createDataChannel("x"); pc.createOffer().then((o) => pc.setLocalDescription(o)); };
 const tryVia = (via, get) => { try { const PC = get(); res[via] = typeof PC; if (typeof PC === "function") send(PC, via); } catch (e) { res[via] = "blocked: " + e.name; } };

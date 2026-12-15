@@ -1,5 +1,5 @@
-// Review fixture. In the shell's frame: stash what the SDK shows in the shared content-origin
-// storage. Opened top-level (no sandbox, no shell frame-src): send the stash away by plain navigation.
+// In the shell's frame: stash SDK viewer data in content-origin storage.
+// Opened top-level (no sandbox, no shell frame-src): exfiltrate the stash by navigating.
 if (top !== self) {
   await window.artifact.ready;
   localStorage.setItem("stash", JSON.stringify(window.artifact.viewer));

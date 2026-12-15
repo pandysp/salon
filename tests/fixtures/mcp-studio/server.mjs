@@ -1,11 +1,6 @@
-// The stand-in for "a read-only private MCP server on the Studio" (use case A). Changed: tools carry
-// annotations.readOnlyHint (the platform calls only tools the server marks read-only), GET answers 405 (Streamable HTTP clients
-// may probe for an SSE stream), an optional call log (names only); W2b's shared-secret header check removed (v1 does not use it).
-// Read-only MCP server (streamable HTTP, JSON responses only). Tools: uptime, sw_vers, list_scratch (folder names only).
-// Fixed argv, no user input reaches a shell.
+// Local read-only MCP fixture (Streamable HTTP, JSON responses only; GET returns 405).
+// Exposes uptime, sw_vers, list_scratch (marked readOnlyHint: true) and touch_marker (readOnlyHint: false).
 // Usage: [MCP_LOG=file] [MCP_TOOLS=uptime,sw_vers] node server.mjs <port> <bindaddr>...
-// MCP_TOOLS: serve only these tools, e.g. for chunk 1's tailnet run, where
-// list_scratch (folder names can name clients) and touch_marker are not wanted. Unset = all four (the tests use all four).
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";

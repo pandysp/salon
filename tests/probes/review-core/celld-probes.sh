@@ -1,7 +1,6 @@
 #!/bin/bash
-# independent security review of main@ad7104c.
-# Requests straight at celld of the LOCAL review stack (127.0.0.1:8401, no proxy): how it treats odd Cookie headers, large
-# headers and dev-mode paths. Usage: review/celld-probes.sh > review/evidence/celld-probes.txt
+# Historical celld probe: sends malformed Cookie headers, oversized headers and internal paths
+# directly to a local upstream on 127.0.0.1:8401 (no proxy). See docs/ARCHITECTURE.md residual 13.
 H="app.localtest.me:8400"; U=http://127.0.0.1:8401
 SID=$(curl -s -i -X POST -H "Host: $H" -H "Origin: https://$H" -H "Tailscale-User-Login: owner@test.example" $U/api/signin/owner | sed -nE 's/^set-cookie: __Host-session=([^;]+).*/\1/ip')
 me() { curl -s -H "Host: $H" -H "Cookie: $1" $U/api/me; echo; }

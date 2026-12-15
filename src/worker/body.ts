@@ -1,15 +1,13 @@
-// The one way a route reads a request body.
-// One buffered 150 MB body once killed the platform. Limit the stream even if a request omits Content-Length.
-// The JSON limit applies to publishes and API calls. Codex 01a274f1 · 2026-12-14T17:37:56Z
-import { UserError } from "./errors"; // not ./platform: transcribers.ts reads answers with readBody and loads in Node
+// Bounded body readers shared by API routes, dictation uploads and transcription responses.
+// Streams every body so requests without Content-Length still hit the byte limit.
+import { UserError } from "./errors"; // avoid ./platform so Node tests can import transcribers.ts
 
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-// the body as a Blob, cut at `max` (413 above it). Shared by readJson, the dictation route and the transcription services' answers
-// (a Response: review astra H2)
+// Reads a request or response body up to `max` bytes, throwing 413 above the limit.
 export async function readBody(req: Request | Response, max: number, type = ""): Promise<Blob> {
   const tooLarge = () => new UserError(413, `request body over ${max} bytes`);
-  // over the limit by its declared length: refused unread, and the body let go (re-check N2: a provider's answer would else keep coming)
+  // Cancel unread bodies that declare an oversized Content-Length so upstream transfers stop early.
   if (Number(req.headers.get("content-length") ?? 0) > max) { await req.body?.cancel(); throw tooLarge(); }
   const parts: Uint8Array[] = [];
   let n = 0;

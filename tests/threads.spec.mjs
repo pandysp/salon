@@ -1,7 +1,6 @@
-// Comments like Claude's, shell side: people (owner and invited guests)
-// reply, resolve and "Resolve all", live on each other's screens; the room refuses link visitors, unknown threads and a second resolve;
-// a guest's reply never reaches pi. Markers: in comment mode the shell asks the frame where each open anchored thread is
-// (comment.locate) and draws an avatar at every point it answers (comment.located); here a stub page answers in place of the SDK.
+// Owners and invited guests can reply and resolve. A repeated resolve does nothing,
+// so two concurrent Resolve all actions can finish. Guest replies need forwarding to reach pi.
+// Markers: in comment mode the shell locates open anchored threads (comment.locate) and draws markers on the page.
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
@@ -48,7 +47,7 @@ test("people reply and resolve: owner and guest live, Resolve all, the room's re
   const guest = await inviteGuest(browser, name, "Gina Guest"), G = guest.page;
   await expect(frame(G).getByTestId("heading")).toHaveText("Hello World");
 
-  // three threads: The owner's (for pi), two of the guest's
+  // three threads: owner's (for pi) and two from the guest
   const a = await comment(owner, "OWNER: tighten the intro");
   const g1 = await comment(G, "GUEST: bigger font please");
   const g2 = await comment(G, "GUEST: and a footer");
@@ -165,8 +164,8 @@ test("people reply and resolve: owner and guest live, Resolve all, the room's re
   await mcp.close(); await Promise.all([oc.close(), guest.ctx.close(), vc.close()]);
 });
 
-// Markers against the real SDK (ec-impl's re-anchoring and comment.located, merged from element-comments; the protocol: ARCHITECTURE
-// "Comment pins" / BRIEF-chunk2). A spy on the shell's MessagePort counts the comment.locate requests it sends.
+// Markers against the real SDK (re-anchoring and comment.located; protocol in docs/ARCHITECTURE.md).
+// A spy on the shell's MessagePort counts the comment.locate requests it sends.
 test("markers with the real SDK: at the clicked spot, asked only in comment mode, marker and thread open each other, follow the element, gone with it", async ({ browser }) => {
   const name = uniq("sdkmarkers"), dir = path.join("test-results", "sdk-markers-work", name);
   const version = (label, before = "", heading = true) => {
@@ -229,8 +228,8 @@ test("markers with the real SDK: at the clicked spot, asked only in comment mode
   await owner.waitForTimeout(300);
   expect(await locates()).toBe(before);
 
-  // a marker click opens its thread as a card at the marker (as in Claude, 2026-12-08): header with the element's label, the comment,
-  // its replies, the reply field; the panel stays closed. × closes it, and so does Escape
+  // clicking a marker opens its thread card at the marker (label header, comment, replies, reply field;
+  // panel stays closed). × and Escape close it.
   const card = owner.getByTestId("thread-card");
   await marker(b).click();
   await expect(card).toHaveAttribute("data-id", b);
@@ -347,9 +346,8 @@ test("markers with the real SDK: at the clicked spot, asked only in comment mode
   await oc.close();
 });
 
-// Isolation: what the shell takes from the frame (untrusted page code) is checked strictly: comment.located (chunk 2) and, since
-// chunk 3, span entries in it and comment.box. A forged frame (tests/fixtures/forged-frame) answers with one valid message of each
-// kind (the controls) and many malformed ones; only the controls are drawn. It also shows the comment button asks for the selection.
+// Isolation: shell validates every frame message strictly (comment.located, span/region entries, comment.box).
+// tests/fixtures/forged-frame sends one valid control of each kind plus malformed messages; only controls render.
 test("frame messages are checked strictly: a forged frame's unknown ids, NaN, strings, extra fields, bad spans and boxes, and off-mode answers draw nothing", async ({ browser }) => {
   const name = uniq("forged");
   await publish(name, "tests/fixtures/forged-frame", "forged v1");
@@ -367,7 +365,7 @@ test("frame messages are checked strictly: a forged frame's unknown ids, NaN, st
   await expect(owner.locator('[data-testid="thread"]')).toHaveCount(labels.length + 1);
   await owner.getByTestId("comments-toggle").click();
 
-  // the comment button turns comment mode on and asks the frame for its selection (text-range comments, chunk 3)
+  // comment button enables comment mode and asks the frame for any existing selection
   await owner.getByTestId("comment-mode").click();
   await expect(frame(owner).getByTestId("seen")).toContainText("comment.pickSelection");
   const markers = owner.getByTestId("comment-marker"), f = await owner.getByTestId("artifact-frame").boundingBox();
@@ -421,10 +419,8 @@ test("frame messages are checked strictly: a forged frame's unknown ids, NaN, st
   await oc.close();
 });
 
-// Chunk 3 with the real SDK (ec-impl's text ranges and regions, merged 2026-12-08): a text range picked by dragging over text and one
-// picked by the comment button with text already selected (comment.pickSelection), a region dragged around two cards with its live
-// box, then markers: the span's highlight over its quote, found again after a republish that moves the text, and the region's marker;
-// pi gets the quote ("Quoted text") and the region. Drawing as observed in Claude (DECISIONS C8).
+// Text ranges and regions with the real SDK: picking by drag or comment button (comment.pickSelection),
+// dragging a region box, span highlights following text across a republish, region markers, and pi delivery (DECISIONS C8).
 test("text ranges and regions with the real SDK: pick by drag and by the comment button, live box, highlight found again, region marker, what pi gets", async ({ browser }) => {
   const name = uniq("ranges"), dir = path.join("test-results", "ranges-work", name);
   const version = (label, intro = "") => {
@@ -488,7 +484,7 @@ render(() => (
   const quote1 = await selection();
   expect(quote1.length).toBeGreaterThan(5);
   await expect(pin.getByTestId("comment-pin-quote")).toHaveText(quote1);
-  // the quote bar is a muted grey (the yellow stays on the page highlight), like Claude's (2026-12-08)
+  // muted grey quote bar (yellow stays on the page highlight)
   expect(await pin.getByTestId("comment-pin-quote").evaluate((q) => getComputedStyle(q).borderLeftColor)).toBe("rgb(201, 197, 188)");
   await expect(pin.getByTestId("comment-pin-location")).toHaveText("Notes"); // the place only: the quote says the rest
   expect((await pin.boundingBox()).y).toBeGreaterThan(w.y + w.h - 2); // below the selection
@@ -558,8 +554,7 @@ render(() => (
   expect(pi.messages[1].text).toContain('Quoted text: "the comment button"');
   expect(pi.messages[2].text).toMatch(/Area: [\d.]+% to [\d.]+% across and [\d.]+% to [\d.]+% down the element's box, covering 2 of its child elements/);
 
-  // 5. markers: saved ranges show only their markers (also on hover); a span's yellow lies over its quote only while its thread is open
-  // (as observed in Claude, 2026-12-08); the region has a marker
+  // 5. markers: saved ranges show markers only (including on hover); highlights appear only while a thread is open
   await openComments(owner); await owner.getByTestId("comments-toggle").click(); // closed: the frame keeps its width
   await owner.getByTestId("comment-mode").click();
   const hl = (id) => owner.locator(`[data-testid="comment-highlight"][data-id="${id}"]`), marker = (id) => owner.locator(`[data-testid="comment-marker"][data-id="${id}"]`);
@@ -625,8 +620,8 @@ render(() => (
   await mcp.close(); await oc.close();
 });
 
-// replies to pi (lead 99633fab, 2026-12-07: like Claude's per-comment choice to send it to Claude): The owner's reply in a thread pi has is new work for pi,
-// delivered with the thread as context; unticked it stays away until forwarded; a guest's reply reaches pi only after the owner's forward
+// Replies to pi: an owner reply in a thread pi has is new work delivered with thread context;
+// unchecked stays away until forwarded; guest replies reach pi only after the owner forwards them.
 test("replies to pi: the owner's reply is new work with the thread as context; unticked it is not; a guest's only after the owner forwards it", async ({ browser }) => {
   const name = uniq("replies");
   await publish(name, "tests/fixtures/hello", "replies v1");
@@ -643,13 +638,13 @@ test("replies to pi: the owner's reply is new work with the thread as context; u
   const row = (page, id, text) => thread(page, id).locator('[data-testid="reply-row"]', { hasText: text });
   const fenced = (kind, text) => new RegExp(`=== BEGIN ${kind} ([0-9a-f]{16}) ===\\n> ${text}\\n=== END ${kind} \\1 ===`);
 
-  // 1. The owner's comment reaches pi; pi answers in the thread (no new work: pi's own reply)
+  // 1. owner comment reaches pi; pi replies in the thread (pi's own reply is not new work)
   const a = await comment(owner, "make the heading blue");
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(1);
   await mcp.tool("reply_comment", { name, comment: a, text: "Made it blue in v2." });
   await expect(thread(owner, a).getByTestId("thread-working")).toHaveCount(0);
 
-  // 2. The owner replies; "Send to agent" is on by default in a thread pi has: new work for pi, the thread as context
+  // 2. owner replies; "Send to agent" defaults on in a thread pi has
   await thread(owner, a).getByTestId("thread-replies-toggle").click();
   await expect(thread(owner, a).getByTestId("thread-reply-agent")).toBeChecked();
   await expect(thread(owner, a).getByTestId("thread-reply-input")).toHaveAttribute("placeholder", "What do you want to edit?"); // as in Claude
@@ -728,8 +723,8 @@ test("replies to pi: the owner's reply is new work with the thread as context; u
   await settle(500);
   expect(pi.messages.length).toBe(4); // the guest's thread and its reply stay away from pi
 
-  // in a thread pi lacks, the owner's box is off ("Add your comment"); ticked, his reply hands pi the thread: one message, the guest's
-  // comment with the owner's reply, not the guest's reply (still held)
+  // in a thread pi lacks, the owner's checkbox starts off ("Add your comment"); checking it hands pi the thread in one message
+  // (guest comment + owner reply, without the unforwarded guest reply)
   await openComments(owner);
   await thread(owner, g1).getByTestId("thread-replies-toggle").click();
   await expect(thread(owner, g1).getByTestId("thread-reply-agent")).not.toBeChecked();
@@ -761,16 +756,15 @@ test("replies to pi: the owner's reply is new work with the thread as context; u
   await mcp.close(); await Promise.all([oc.close(), guest.ctx.close()]);
 });
 
-// Review findings 3-5 (the first element-comments review).
-// Finding 3: a reply to pi in a thread that was resolved while no pi session followed the page was skipped on the first delivery, and
-// the bridge's cursor moved past it.
+// Offline replies on resolved threads, draft preservation across resolves, and MAX_TEXT enforcement.
+// A reply to pi on a thread resolved while pi was offline must still be delivered on first connect.
 test("finding 3: a reply to pi made after a resolve, while pi was offline, arrives on the first delivery", async ({ browser }) => {
   const name = uniq("offline-resolved");
   await publish(name, "tests/fixtures/hello", "offline v1");
   const oc = await ownerContext(browser), owner = await oc.newPage();
   await owner.goto(`${APP}/v/${name}`);
   await expect(frame(owner).getByTestId("heading")).toHaveText("Hello World");
-  // pi is offline: The owner's comment, its resolve, then a reply to pi asking for more
+  // pi is offline: owner comment, resolve, then a follow-up reply asking for more
   const stored = (r) => expect(r.stored, JSON.stringify(r)).toBeTruthy();
   stored(await rawSend(owner, name, { type: "comment", id: "c-old", text: "make it blue" }));
   stored(await rawSend(owner, name, { type: "reply", comment: "c-old", id: "r-before", text: "before the resolve" }));
@@ -797,7 +791,7 @@ test("finding 3: a reply to pi made after a resolve, while pi was offline, arriv
   await oc.close();
 });
 
-// Finding 4: a resolve by someone else destroyed the unsent reply another person was typing (the row moved between two lists).
+// An unsent reply draft survives another person resolving the thread (same keyed row).
 test("finding 4: an unsent reply draft survives someone else resolving the thread", async ({ browser }) => {
   const name = uniq("draft-resolve");
   await publish(name, "tests/fixtures/hello", "draft v1");
@@ -820,7 +814,7 @@ test("finding 4: an unsent reply draft survives someone else resolving the threa
   await Promise.all([oc.close(), guest.ctx.close()]);
 });
 
-// Finding 5: the fields took more than the room accepts, and a refused write vanished in a silent reconnect.
+// Comment inputs enforce MAX_TEXT, and refused writes show the reason without clearing the draft.
 test(`finding 5: every comment field stops at MAX_TEXT (${MAX_TEXT}); a refused write shows why and keeps the text`, async ({ browser }) => {
   const name = uniq("overlong");
   await publish(name, "tests/fixtures/hello", "overlong v1");
@@ -864,9 +858,8 @@ test(`finding 5: every comment field stops at MAX_TEXT (${MAX_TEXT}); a refused 
   await oc.close();
 });
 
-// Second review, M1-M4. The transport between the shell and the comments room
-// is controlled with Playwright's routeWebSocket (the review's probes did the same): frames from the server can be held, a frame from
-// the page dropped or rewritten, and a connection cut. The room itself is the real one.
+// Submission lifecycle and error visibility: Playwright's routeWebSocket controls the transport
+// (holding, dropping, or rewriting frames, or closing sockets) in front of the real comments room.
 const controlComments = async (page) => {
   const c = { hold: false, held: [], sent: [], drop: () => false, rewrite: (m) => m, holdOut: false };
   await page.routeWebSocket(/\/api\/rooms\/[^/]+\/comments/, (ws) => {
@@ -927,8 +920,7 @@ test("review 2 M1-M3: one submission per composer, a lost write keeps its text, 
   await send.click(); // the person sends again (no automatic resend)
   await expect(input).toHaveValue("");
   expect(await replies("in flight while sharing changes")).toHaveLength(1);
-  // the natural race (no held frames): a reply sent just before a sharing change is either stored (field cleared) or kept with the
-  // error; never silently gone
+  // natural race (no held frames): a reply sent right before a sharing change is either stored (cleared) or kept with an error
   await input.fill("racing the sharing change");
   await Promise.all([send.click(), share("invited")]);
   await expect.poll(async () => (await input.inputValue()) === "" || (await thread(owner, a).getByTestId("thread-reply-error").count()) === 1).toBe(true);
@@ -960,8 +952,7 @@ test("review 2 M1-M3: one submission per composer, a lost write keeps its text, 
   await Promise.all([oc.close(), guest.ctx.close()]);
 });
 
-// M4: the owner explicitly forwards a thread that was already resolved: a new request for pi, delivered; a thread resolved after its
-// original request is still skipped.
+// Forwarding an already-resolved thread creates a new request for pi; threads resolved after their request are skipped.
 test("review 2 M4: forwarding a resolved thread is a new request for pi", async ({ browser }) => {
   const name = uniq("fwd-resolved");
   await publish(name, "tests/fixtures/hello", "m4 v1");
@@ -988,8 +979,8 @@ test("review 2 M4: forwarding a resolved thread is a new request for pi", async 
   await Promise.all([oc.close(), guest.ctx.close()]);
 });
 
-// The thread menu (2026-12-08, Claude parity; observed: Edit, Move pin, Delete thread; who may: the lead's rule). Edit and Move pin
-// share one room message (edit: text or anchor), Delete is one more; the room checks who may.
+// Thread menu: Edit, Move pin, and Delete thread. Edit and Move pin share the `edit` message (text or anchor);
+// Delete uses `delete`; the room enforces who may perform each action.
 test("thread menu: Edit, Move pin and Delete thread from the card and the panel, live for others, refused for those who may not", async ({ browser }) => {
   const name = uniq("menu");
   await publish(name, "tests/fixtures/hello", "menu v1");
@@ -1006,7 +997,7 @@ test("thread menu: Edit, Move pin and Delete thread from the card and the panel,
   await owner.getByTestId("comment-pin-send").click();
   const a = await owner.locator('[data-testid="thread"]', { hasText: "make it red" }).getAttribute("data-id");
 
-  // Edit (his own comment): the text in a field with Cancel and Save; everyone sees the new text, marked edited
+  // Edit (own comment): opens field with Cancel and Save; everyone sees updated text marked (edited)
   await owner.getByTestId("comment-mode").click();
   await marker(a).click();
   await card.getByTestId("thread-card-menu").click();
@@ -1018,7 +1009,7 @@ test("thread menu: Edit, Move pin and Delete thread from the card and the panel,
   await expect(card.getByTestId("comment")).toHaveText("@pi make it blue (edited)");
   await openComments(G);
   await expect(thread(G, a).getByTestId("comment")).toContainText("make it blue");
-  // a guest may not edit the owner's comment; she edits her own reply
+  // guest may not edit the owner's comment, and edits her own reply
   expect(await rawSend(G, name, { type: "edit", comment: a, text: "hijacked" })).toMatchObject({ closed: 4003, reason: "invalid message: comments: only its author edits a comment or reply" });
   await replyIn(G, a, "a typo heer");
   await thread(G, a).getByTestId("reply-edit").click();
@@ -1026,7 +1017,7 @@ test("thread menu: Edit, Move pin and Delete thread from the card and the panel,
   await thread(G, a).getByTestId("thread-edit-save").click();
   await expect(thread(G, a).getByTestId("thread-reply")).toHaveText("Gina Guest a typo here (edited)");
   await expect(card.getByTestId("thread-reply")).toHaveText("Gina Guest a typo here (edited)"); // live in the owner's card
-  await expect(card.getByTestId("reply-edit")).toHaveCount(0); // not his reply
+  await expect(card.getByTestId("reply-edit")).toHaveCount(0); // not the owner's reply
 
   // Move pin: a bar; Escape cancels; then a click on the label is the new spot
   await card.getByTestId("thread-card-menu").click();
@@ -1039,7 +1030,7 @@ test("thread menu: Edit, Move pin and Delete thread from the card and the panel,
   await card.getByTestId("thread-menu-move").click();
   await owner.screenshot({ path: `${EVIDENCE}/menu-move-bar.png` });
   await F.getByTestId("label").click({ position: { x: 5, y: 5 } });
-  await owner.getByTestId("comment-pin-move").click(); // the pick proposes, "Move here" stores (review 3 M1)
+  await owner.getByTestId("comment-pin-move").click(); // pick proposes the spot; "Move here" stores the move
   await expect(owner.getByTestId("move-bar")).toHaveCount(0);
   await expect.poll(async () => (await roomHistory(owner, name)).filter((m) => m.type === "edit" && m.anchor).map((m) => m.anchor.sig?.tag)).toStrictEqual(["p"]);
   const [mk, lb] = [await marker(a).boundingBox(), await F.getByTestId("label").boundingBox()];
@@ -1052,7 +1043,7 @@ test("thread menu: Edit, Move pin and Delete thread from the card and the panel,
   expect(await rawSend(G, name, { type: "delete", comment: a })).toMatchObject({ closed: 4003, reason: "invalid message: comments: only the thread's author or the owner deletes it" });
   await openComments(owner);
   await thread(owner, g).getByTestId("thread-card-menu").click();
-  await expect(thread(owner, g).getByTestId("thread-menu-edit")).toHaveCount(0); // not his: no Edit
+  await expect(thread(owner, g).getByTestId("thread-menu-edit")).toHaveCount(0); // not the owner's comment: no Edit
   await thread(owner, g).getByTestId("thread-menu-delete").click();
   await expect(thread(owner, g).getByTestId("thread-delete-confirm")).toBeVisible();
   await owner.screenshot({ path: `${EVIDENCE}/menu-delete-confirm.png` });
@@ -1060,7 +1051,7 @@ test("thread menu: Edit, Move pin and Delete thread from the card and the panel,
   await expect(thread(owner, g)).toHaveCount(0);
   await expect(thread(G, g)).toHaveCount(0);
   expect(await rawSend(G, name, { type: "reply", comment: g, id: "r-late", text: "too late" })).toMatchObject({ closed: 4003, reason: `invalid message: comments: no comment ${g}` });
-  // the card's thread too: The owner deletes his own from the card; its marker and card go
+  // card thread: owner deletes own thread from the card; marker and card disappear
   await marker(a).click();
   await card.getByTestId("thread-card-menu").click();
   await card.getByTestId("thread-menu-delete").click();
@@ -1113,8 +1104,8 @@ test("thread menu and pi: edits, a moved pin and a deleted thread reach pi as no
   await mcp.close(); await oc.close();
 });
 
-// Review 3: the shell's findings H2, M1-M4, L1, one test each.
-// The dictation tests (H2, L1) moved to tests/dictation.spec.mjs.
+// Shell comment-editing edge cases (Move pin confirmation, legacy id-less replies, edit drafts, card scroll persistence).
+// Dictation edge cases live in tests/dictation.spec.mjs.
 const pinOnHeading = async (page, text) => {
   await page.getByTestId("comment-mode").click();
   await frame(page).getByTestId("heading").click({ position: { x: 20, y: 10 } });
@@ -1168,7 +1159,7 @@ test("review 3 M2: replies stored without an id (before replies had ids) are rea
   const name = uniq("r3-m2");
   await publish(name, "tests/fixtures/hello", "r3 m2 v1");
   const oc = await ownerContext(browser), owner = await oc.newPage();
-  // the room as main stored it: pi's reply has no id (11c777f reply_comment); the shell's socket gets that history
+  // legacy room history where replies have no id; feed it directly to the shell socket
   await owner.routeWebSocket(/\/comments$/, (ws) => ws.send(JSON.stringify({ type: "history", messages: [
     { type: "comment", id: "legacy", text: "Question", from: "owner", ts: 1, seq: 1 },
     { type: "reply", comment: "legacy", text: "Earlier answer", from: "agent", ts: 2, seq: 2 },
@@ -1181,7 +1172,7 @@ test("review 3 M2: replies stored without an id (before replies had ids) are rea
   await t.getByTestId("thread-replies-toggle").click();
   await expect(t.getByTestId("thread-reply")).toHaveText(["pi Earlier answer", `${OWNER_NAME} My old note`]);
   await expect(t.getByTestId("thread-edit-input")).toHaveCount(0); // nothing is being edited
-  await expect(t.getByTestId("reply-edit")).toHaveCount(0); // his own id-less reply: read-only
+  await expect(t.getByTestId("reply-edit")).toHaveCount(0); // id-less reply: read-only
   await t.getByTestId("thread-card-menu").click();
   await t.getByTestId("thread-menu-edit").click();
   await expect(t.getByTestId("thread-edit-input")).toHaveCount(1);
@@ -1194,7 +1185,7 @@ test("review 3 M3: an edit keeps its draft while others write, closes only on it
   const name = uniq("r3-m3");
   await publish(name, "tests/fixtures/hello", "r3 m3 v1");
   const oc = await ownerContext(browser), owner = await oc.newPage();
-  // the transport drops the first edit (the connection closes as it leaves), as in the review's probe; everything else passes through
+  // drop the first edit in flight (close socket on send); everything else passes through
   let dropped = false;
   await owner.routeWebSocket(/\/comments$/, (ws) => {
     const server = ws.connectToServer();
@@ -1247,12 +1238,12 @@ test("review 3 M4: an unsent reply in a thread card survives its marker scrollin
   await oc.close();
 });
 
-// Review 4: the shell's M1 and L1 (M2 is wording, checked in the review 2 and review 3 M3 tests).
+// Edit echo ordering: only an edit with seq after the send confirms it (dropped-write wording is checked above).
 test("review 4 M1: a lost edit is not confirmed by an older identical edit (A, B, C, then B again)", async ({ browser }) => {
   const name = uniq("r4-m1");
   await publish(name, "tests/fixtures/hello", "r4 m1 v1");
   const oc = await ownerContext(browser), owner = await oc.newPage();
-  // the transport drops the third edit (B again; the connection closes as it leaves), as in the review's probe
+  // drop the third edit (B again) in flight by closing the socket
   let edits = 0;
   await owner.routeWebSocket(/\/comments$/, (ws) => {
     const server = ws.connectToServer();

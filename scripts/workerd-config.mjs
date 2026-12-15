@@ -1,11 +1,10 @@
-// 2026-12-14T17:32Z Codex 01a27488. Wrangler defaults to public IPs. For a declared Docker host
-// or our local fixtures, derive the equivalent config allowing that one extra address.
+// Extend workerd’s public network access by one IPv4 address for the gateway or test fixtures.
 import fs from "node:fs";
 const [mode, envPath, mcpPath, destination] = process.argv.slice(2);
 if (!["prod", "local", "native"].includes(mode)) throw new Error("expected prod, local or native");
 const aliases = new Set(["host.docker.internal", "gateway.docker.internal"]);
 const gateways = new Set();
-// Codex · 2026-12-14T17:59Z. A local transcription service can also be the only host-gateway client.
+// The selected transcription service can need the gateway even without a local MCP server.
 const env = new Map([...fs.readFileSync(envPath, "utf8").matchAll(/^([A-Z_]+)=(.*)$/gm)].map(([, k, v]) => [k, v]));
 const raw = fs.readFileSync(mcpPath, "utf8");
 function consider(url) {

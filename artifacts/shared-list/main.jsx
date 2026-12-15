@@ -1,10 +1,5 @@
-// Shared team checklist on the room op log.
-// Ported to the artifact SDK: the room comes from
-// window.artifact.room (artifact-sdk.js, same shape as the bake-off room-client) instead of connect(room); the <form> became
-// a button + Enter key (the iframe sandbox blocks form submission); a version label (__LABEL__, set at bundle time) and the
-// viewer's name were added to the header. Everything else is the bake-off code.
-// Ops sent to the room: {type:"add",id,title} {type:"set-done",id,done} {type:"edit",id,title} {type:"delete",id}
-// Every tab folds history + live ops in seq order into one store, so all tabs converge.
+// Every tab applies history and live operations in sequence order so the lists converge.
+// The sandbox blocks form submission. Use a button and Enter instead.
 import { createSignal, createStore, createMemo, reconcile, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -111,7 +106,7 @@ function Row(props) {
         checked={item.done}
         onChange={(e) => {
           const want = e.currentTarget.checked;
-          e.currentTarget.checked = item.done; // stay controlled: the room echo decides
+          e.currentTarget.checked = item.done; // Wait for the room echo before changing the checkbox.
           props.send({ type: "set-done", id: item.id, done: want });
         }}
       />

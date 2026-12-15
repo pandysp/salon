@@ -1,6 +1,5 @@
-// Anchored comments through the room, the
-// gate and the real bridge: a valid anchor is stored and reaches pi fenced and escaped (only path, tag, label); invalid anchors are
-// refused and never stored; a background anchor (path "") reaches pi as "the page itself". No model: the test plays pi.
+// Anchored comments through the room, gate, and bridge: valid anchors are stored and reach pi fenced and escaped;
+// invalid anchors are refused; background anchors (path "") reach pi as the page itself. No model: the test plays pi.
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
@@ -34,7 +33,7 @@ test("anchored comments: stored validated, reach pi fenced and escaped; bad anch
     pinOutside: { ...ANCHOR, pin: { x: 2, y: 0 } },
     longPath: { ...ANCHOR, path: "a".repeat(1001) },
     backgroundWithSig: { path: "", sig: { v: 1, tag: "div" }, doc: { x: 1, y: 1 }, x: 0, y: 0 },
-    spanTooLong: { ...ANCHOR, span: { start: 0, quote: "\u00e9".repeat(257) } }, // 514 bytes (chunk 3)
+    spanTooLong: { ...ANCHOR, span: { start: 0, quote: "\u00e9".repeat(257) } }, // 514 bytes
     spanOnBackground: { path: "", doc: { x: 1, y: 1 }, x: 0, y: 0, span: { start: 0, quote: "a" } },
     regionWithoutCorner: { ...ANCHOR, region: { x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.9 } },
     regionInverted: { ...ANCHOR, region: { x0: 0.9, y0: 0.1, x1: 0.1, y1: 0.9 }, corner: "nw" },
@@ -45,30 +44,30 @@ test("anchored comments: stored validated, reach pi fenced and escaped; bad anch
 
   // a valid anchor, with unknown fields that must be dropped
   const ok = await rawSend(owner, name, { type: "comment", id: "c-anchored", text: "make this one red\nplease", version: 1, anchor: { ...ANCHOR, rect: { top: 1, left: 2, width: 3, height: 4 }, evil: "<x>" } });
-  expect(ok.stored.anchor).toStrictEqual(ANCHOR); // rect is not stored (Claude doesn't), unknown fields dropped
+  expect(ok.stored.anchor).toStrictEqual(ANCHOR); // rect is not stored; unknown fields are dropped
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(1);
   const m = pi.messages[0].text;
   expect(m).toMatch(/=== BEGIN ARTIFACT COMMENT ([0-9a-f]{16}) ===\n> make this one red\n> please\n=== END ARTIFACT COMMENT \1 ===/);
   expect(m).toContain('<salon-place from="the page">\nPlace: Option \u203a button &quot;Vote&quot; &lt;/salon-place&gt;&lt;b&gt;\nTag: button\n' +
     "CSS path: body:nth-of-type(1) &gt; main:nth-of-type(1) &gt; div:nth-of-type(2) &gt; button:nth-of-type(1)\n</salon-place>");
   expect(m.match(/<\/salon-place>/g)).toHaveLength(1); // the label could not close the block
-  // get_comments: pi gets only path, tag and label (like Claude), as JSON data
+  // get_comments returns path, tag, and label as JSON
   const [item] = await mcp.tool("get_comments", { name });
   expect(item.anchor).toStrictEqual({ path: ANCHOR.path, tag: "button", label: ANCHOR.label });
 
-  // an element without sig (tag name too long for a fingerprint, as in Claude): accepted, no Element line for pi
+  // elements without sig (tag name too long for a fingerprint) are accepted, with no Tag line for pi
   await rawSend(owner, name, { type: "comment", id: "c-nosig", text: "fix this widget", anchor: { ...ANCHOR, sig: undefined, label: "my-very-long-custom-element-name-x" } });
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(2);
   expect(pi.messages[1].text).toContain("CSS path: ");
   expect(pi.messages[1].text).not.toContain("Tag: ");
-  // span and region anchors (chunk 3) are stored with their fields; pi still gets only path, tag and label
+  // span and region anchors are stored with their fields (pi delivery checked in the next test)
   const sp = await rawSend(owner, name, { type: "comment", id: "c-span", text: "reword", anchor: { ...ANCHOR, span: { start: 4, quote: "Same description" } } });
   expect(sp.stored.anchor.span).toStrictEqual({ start: 4, quote: "Same description" });
   const rg = await rawSend(owner, name, { type: "comment", id: "c-region", text: "tighten these", anchor: { ...ANCHOR, region: { x0: 0.007, y0: 0.1, x1: 0.9, y1: 0.95, kids: [0, 1], extra: 1 }, corner: "se" } });
   expect(rg.stored.anchor.region).toStrictEqual({ x0: 0.007, y0: 0.1, x1: 0.9, y1: 0.95, kids: [0, 1] });
   expect(rg.stored.anchor.corner).toBe("se");
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(4);
-    // a background anchor (path "", coordinates only)
+  // a background anchor (path "", coordinates only)
   await rawSend(owner, name, { type: "comment", id: "c-background", text: "more air here", anchor: { path: "", doc: { x: 10, y: 900 }, x: 0.1, y: 0.9 } });
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(5);
   const bgMsg = pi.messages.find((x) => x.text.includes("more air here")).text;
@@ -78,9 +77,9 @@ test("anchored comments: stored validated, reach pi fenced and escaped; bad anch
   await oc.close(); pi.stop?.();
 });
 
-// Text-range and region comments (chunk 3): pi's anchor context carries the selected text for a span
-// (one line, escaped like the rest, line breaks as \\n, so it can't end the block) and the region for a region; a span whose quote was too long ("")
-// says nothing about the text.
+// Text-range and region comments: pi's anchor context carries the selected text for a span
+// (single line, escaped, line breaks as \\n so it cannot close the block) and the region bounds;
+// a span with an empty quote omits Quoted text.
 test("span and region anchors reach pi: the selected text and the region, escaped", async ({ browser }) => {
   const name = uniq("anchors3"), stateFile = path.join(WORK, `${name}.state.json`), src = path.join(WORK, name);
   fs.mkdirSync(WORK, { recursive: true });

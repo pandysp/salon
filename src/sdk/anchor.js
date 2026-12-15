@@ -1,11 +1,9 @@
-// from the behaviour spec
-// anchor-rules-spec.md and its test vectors only. Comment anchors. Capture: a click in comment mode becomes an anchor (where on
-// the page the comment was made) plus the picked element's box. Re-anchoring (2026-12-07T19:20+01:00, chunk 2): a saved anchor
-// finds its element (or its saved document point) again on a later page, exactly like the reference. Runs inside the
-// artifact's document; bundled into the SDK (scripts/build.mjs). The anchor's shape and limits are defined only by checkAnchor
-// in src/worker/comments.js.
+// Comment anchor capture and re-anchoring inside the artifact document (bundled into the SDK by
+// scripts/build.mjs). Turns clicks, text selections and dragged boxes into validated anchors
+// (schema enforced by checkAnchor in src/worker/comments.js) and resolves saved anchors on later
+// renders without caching.
 //
-// Units: string lengths are UTF-16 code units (JS .length) unless a comment says code points or bytes.
+// String lengths are UTF-16 code units (.length) unless a comment specifies code points or bytes.
 
 // ---- text helpers ----
 const collapse = (s) => s.replace(/\s+/g, " ").trim();
@@ -325,8 +323,8 @@ function compose(placeName, detail) {
   return !QUIET.has(detail.role) && utf8Bytes(head) <= 128 ? head : placeName; // a place name is never cut
 }
 
-// The index of the heading that titles el: the first heading inside el, when it is a direct child of el or no later heading
-// inside el is as strong or stronger; else -1. (Region labels use it too, 2026-12-07 chunk 3.)
+// Index of the heading that titles el (direct child, or no later heading inside el is at least as
+// strong); returns -1 otherwise. Used for both element and region labels.
 function titlingIndex(el, index, k = positionOf(el, index)) {
   const inside = (j) => j < index.length && el.contains(index[j].el);
   if (!inside(k)) return -1;
@@ -430,7 +428,7 @@ export function pickAnchor(hit, cx, cy) {
   return elementAnchor(commentTarget(hit), cx, cy);
 }
 
-// ---- re-anchoring: where a saved anchor is on this page now (ec-impl) ----
+// ---- re-anchoring: resolve a saved anchor on the current page ----
 const isIdStep = (step) => step.startsWith("#") || step.startsWith("[data-id=");
 const firstStep = (path) => path.split(" > ")[0];
 const queryAll = (sel) => { try { return document.querySelectorAll(sel); } catch { return null; } }; // a stored path may be no valid selector: no hit
@@ -490,7 +488,7 @@ function findElement(anchor, hit) {
   const own = tagOk ? textPrint(hit) : "";
   const d = own ? fingerprintDistance(own, sig.h) : Infinity;
   const idOnly = isIdStep(path) && !path.includes(" > ");
-  // (the spec's third quick accept, a d <= 20 hit on a bare #id path, is left out: rule 3c below gives the same; 2026-12-07 lead's call)
+  // A d <= 20 hit on a bare #id path falls through to the d <= 20 check below with the same result (E7).
   if ((tagOk && isPage(hit)) || d === 0) return hit;
   const cands = candidates(sig.tag);
   if (cands) {
@@ -551,11 +549,10 @@ export function markerPoint(anchor) {
   const region = anchor.region && regionRect(b, anchor.region);
   return { x: b.left + anchor.pin.x * b.width, y: b.top + anchor.pin.y * b.height, ...(region && region.width > 0 && region.height > 0 ? { region } : {}) };
 }
-// A saved region on this page: its fractions of the found element's Box, in viewport coordinates (the shell draws it while the
-// thread is open; as observed in Claude); sent only with a positive size, like the span rects. (ec-impl)
+// Saved region fractions mapped onto the re-found element's box in viewport coords (E15).
 const regionRect = (b, { x0, y0, x1, y1 }) => ({ top: b.top + y0 * b.height, left: b.left + x0 * b.width, width: (x1 - x0) * b.width, height: (y1 - y0) * b.height });
 
-// ==== text ranges and regions (chunk 3) ====
+// ==== text ranges and regions ====
 const UNCOMMENTABLE = "[data-uncommentable]";
 const area = (r) => Math.max(0, r.width) * Math.max(0, r.height);
 const overlap = (a, b) => area({ width: Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left), height: Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) });
@@ -572,7 +569,7 @@ export function pickRange(range, cx, cy) {
   const { anchor, rect } = elementAnchor(el, cx, cy);
   if (!anchor.path) return null;
   let start = null;
-  // (the spec's "at most 512 units" is left out: a quote's UTF-8 bytes are never fewer than its UTF-16 units)
+  // UTF-8 byte length is always >= UTF-16 length, so 512 bytes also bounds UTF-16 units (E9).
   if (utf8Bytes(quote) <= 512 && !/\p{Cs}/u.test(quote) && range.startContainer.getRootNode() === el.getRootNode()) {
     const lead = document.createRange();
     lead.setStart(el, 0);

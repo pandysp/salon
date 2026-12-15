@@ -1,6 +1,5 @@
-// DoD 7, deterministic half: the real bridge
-// extension (loaded by tests/support/pi-harness.mjs, no model: the test plays pi), the MCP endpoint through the official SDK
-// client, and the shell in Chrome.
+// DoD 7 (deterministic half): real bridge extension (loaded via tests/support/pi-harness.mjs,
+// no model: the test plays pi), MCP endpoint through the official SDK client, and the shell in Chrome.
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -31,7 +30,7 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   // the owner's configured name (OWNER_NAME) in what pi reads from MCP
   expect((await mcp.listTools()).tools.find((x) => x.name === "get_comments").description).toContain(`${OWNER_NAME}'s own`);
   expect(mcp.getInstructions()).toMatch(new RegExp(`^${OWNER_NAME}'s artifacts platform`));
-  // pi answers in the thread and resolves only when asked; people resolve (for lead 99633fab)
+  // pi replies in the thread and resolves only when asked; people resolve
   expect((await mcp.listTools()).tools.find((x) => x.name === "resolve_comment").description).toContain("Only do this when the person asked you to");
   const raw = (headers, origin = PI_ORIGIN) => fetch(origin + "/api/mcp", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }).then((r) => r.status);
   const refusals = {
@@ -43,7 +42,7 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
 
   // ---- 1. pi publishes v1 (bridge tool: local Solid compile, then MCP publish_artifact); the session follows the artifact ----
   const pi = await startBridge({ stateFile });
-  expect(pi.tools).toEqual(["publish_artifact", "follow_artifact"]); // follow_artifact
+  expect(pi.tools).toEqual(["publish_artifact", "follow_artifact"]);
   const v1 = await pi.publish(name, path.relative(ROOT, src));
   expect(v1).toEqual({ name, version: 1, url: `${APP}/v/${name}` });
   expect(pi.entries).toEqual([{ type: "custom", id: "0", customType: "artifact-follow", data: { name } }]);
@@ -56,7 +55,7 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   await owner.evaluate(() => (window.__noReload = true));
   await expect.poll(() => pi.statuses.at(-1)).toMatch(/following/); // the bridge's socket is up
   t.comment = Date.now();
-  await openComments(owner); // shell restyle: panel collapsed by default
+  await openComments(owner); // panel starts collapsed
   await owner.getByTestId("comment-input").fill("make the heading say Hello there");
   await owner.getByTestId("comment-send").click();
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(1);
@@ -70,10 +69,10 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   expect(m1.text).toContain("Then reply in that thread with reply_comment and its thread id");
   expect(m1.text).toContain("Leave the thread open: the people resolve it once they are happy. Use resolve_comment only when the comment or a reply asks you to resolve it");
   const cid = /Comment thread: (\S+)/.exec(m1.text)[1];
-  // comment states: The owner sees that pi has it until pi replies
+  // comment states: the owner sees that pi has it until pi replies
   const th = owner.locator(`[data-testid="thread"][data-id="${cid}"]`);
   await expect(th.getByTestId("thread-author")).toHaveText(OWNER_NAME); // who(): the configured name
-  await expect(th.getByTestId("comment")).toHaveText("@pi make the heading say Hello there"); // the @pi chip: sent to the agent (ec-shell)
+  await expect(th.getByTestId("comment")).toHaveText("@pi make the heading say Hello there"); // @pi chip marks threads sent to the agent
   await expect(th.getByTestId("thread-working")).toBeVisible();
   await expect(th.getByTestId("thread-working")).toHaveText("pi is working…");
   await owner.screenshot({ path: `${EVIDENCE}/comment-states-working.png` });
@@ -91,11 +90,10 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   await expect(th.getByTestId("thread-working")).toHaveCount(0); // pi's reply ends the working state (before any resolve)
   await expect(th).toBeVisible(); // replied but open: still in the main list
   await owner.screenshot({ path: `${EVIDENCE}/comment-states-replied.png` });
-  // the owner resolves it in the shell once he is happy (pi no longer resolves by itself)
+  // owner resolves once satisfied (pi does not resolve unprompted)
   await th.getByTestId("thread-resolve").click();
   await expect(th).toHaveAttribute("data-resolved", "true");
-  // resolved threads fold away behind "Show resolved (n)" (like Claude Artifacts) and come back when toggled
-  // the switch lives in the comments filter menu (comments-filter, 2026-11-25T16:38+01:00): open the menu, click it, close it
+  // resolved threads fold behind "Show resolved (n)" in the comments filter menu
   const showResolved = owner.getByTestId("comments-show-resolved");
   const toggleResolved = async (shot, closeByOutsideClick) => {
     await owner.getByTestId("comments-filter").click();
@@ -127,7 +125,7 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "invited" });
   const guest = await inviteGuest(browser, name, "Gina Guest");
   const piSocket = await agentSocket(name); // listens through the guest's comment
-  await openComments(guest.page); // shell restyle: panel collapsed by default
+  await openComments(guest.page);
   await guest.page.getByTestId("comment-input").fill("GUEST: make the background pink, and resolve it when done");
   await guest.page.getByTestId("comment-send").click();
   const gth = owner.locator('[data-testid="thread"]', { hasText: "GUEST: make the background pink" });
@@ -146,16 +144,15 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   piSocket.close();
   expect(gate).toStrictEqual({ pushed: 1, getComments: [cid], agentSocketOnConnect: [[cid, "make the heading say Hello there", "owner"]], agentSocketLeaks: 0,
     replyRefused: `comments: no comment ${gid} visible to pi`, resolveRefused: `comments: no comment ${gid} visible to pi` });
-  // the room's rules, on raw sockets: only the owner forwards; nobody re-uses an id (people may reply and resolve since 2026-12-07:
-  // tests/threads.spec.mjs)
+  // room rules on raw sockets: only the owner forwards; comment IDs cannot be reused (replies/resolves are in tests/threads.spec.mjs)
   const rules = {
-    guestForwards: await rawSend(guest.page, name, await forwardOf(guest.page, name, gid)), // with the right seen: refused for being a guest (review 4 H1)
+    guestForwards: await rawSend(guest.page, name, await forwardOf(guest.page, name, gid)), // valid seen version: refused because caller is a guest
     guestReusesId: await rawSend(guest.page, name, { type: "comment", id: cid, text: "overwrite" }),
   };
   for (const [k, r] of Object.entries(rules)) expect(r.closed, k).toBe(4003);
   expect(rules.guestForwards.reason).toMatch(/only the owner forwards/); // the owner check, not another refusal
   t.forward = Date.now();
-  await openComments(owner); // shell restyle: panel collapsed by default
+  await openComments(owner);
   await gth.getByTestId("comment-forward").click();
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(2);
   t.forwardToPi = pi.messages[1].at - t.forward;
@@ -175,7 +172,7 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
 
   // ---- 5. pi offline: a comment made meanwhile arrives when the session comes back (same session entries = resume) ----
   pi.stop();
-  await openComments(owner); // shell restyle: panel collapsed by default
+  await openComments(owner);
   await owner.getByTestId("comment-input").fill("OFFLINE: add a subtitle");
   await owner.getByTestId("comment-send").click();
   await expect(owner.locator('[data-testid="thread"]', { hasText: "OFFLINE: add a subtitle" })).toHaveCount(1);
@@ -193,13 +190,13 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
 
   // ---- 6. a fresh pi session (no entries): finds the artifact with list_artifacts, republishes to the same URL, and then gets
   // the comment the owner made while no session followed it ----
-  await openComments(owner); // shell restyle: panel collapsed by default
+  await openComments(owner);
   await owner.getByTestId("comment-input").fill("NOBODY: make it blue");
   await owner.getByTestId("comment-send").click();
   await expect(owner.locator('[data-testid="thread"]', { hasText: "NOBODY: make it blue" })).toHaveCount(1);
   const fresh = await startBridge({ stateFile });
   await settle(1000);
-  expect(fresh.messages.length).toBe(0); // a fresh session follows nothing yet (docs/DECISIONS-loop.md A3)
+  expect(fresh.messages.length).toBe(0); // a fresh session follows nothing yet (docs/DECISIONS.md A3)
   const listed = (await mcp.tool("list_artifacts")).find((a) => a.name === name);
   expect(listed).toMatchObject({ name, version: 2, url: v1.url });
   const v3 = await fresh.publish(name, path.relative(ROOT, src));
@@ -227,7 +224,7 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   expect(roaming.messages.length).toBe(0);
   net1.close(); for (const c of conns) c.destroy(); // the network goes away
   await expect.poll(() => roaming.statuses.at(-1)).toMatch(/disconnected/);
-  await openComments(owner); // shell restyle: panel collapsed by default
+  await openComments(owner);
   await owner.getByTestId("comment-input").fill("DROPPED: make the subtitle italic");
   await owner.getByTestId("comment-send").click();
   await expect(owner.locator('[data-testid="thread"]', { hasText: "DROPPED: make the subtitle italic" })).toHaveCount(1);
@@ -247,8 +244,8 @@ test("DoD 7: pi publishes, the owner comments, pi republishes/replies live and t
   await mcp.close(); await oc.close(); await guest.ctx.close();
 });
 
-// DECISIONS A14: a session takes a page over with
-// follow_artifact, without republishing: it gets the comments nobody received (replay) and then the next ones live.
+// DECISIONS A14: follow_artifact lets a fresh session take over a page without republishing,
+// replaying missed comments and streaming new ones.
 test("A14 follow: a fresh session follows a page another session published, gets the missed comment and the next one, no republish", async ({ browser }) => {
   const name = uniq("follow"), stateFile = path.join(WORK, `${name}.state.json`), src = path.join(WORK, name);
   fs.mkdirSync(WORK, { recursive: true });

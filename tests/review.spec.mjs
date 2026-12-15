@@ -1,15 +1,14 @@
-// Part 1: the review's attacks, one test per fixed finding, with each assert FLIPPED: a test passes when the attack is refused.
-// Changes beyond the flip are only what a fix forces (marked "adapted:"). F1 and F5 are not fixed here, so their attacks are
-// not copied. Part 2: one test per guard that the review's attacks do not reach (needed for its negative control).
-// The proof that each fix is what makes its test pass: tests/negative-controls.sh (one control per guard).
+// Security regression tests: each test verifies that an attack or boundary violation is refused.
+// Part 1 covers the primary exploit scenarios; Part 2 covers supporting guards and edge cases.
+// Negative controls proving each guard causes its test to fail: tests/negative-controls.sh.
 import { test, expect } from "@playwright/test";
 import { APP, CONTENT, STACK_NAME, storePath, UPSTREAM_PORT, OWNER_LOGIN, funnelHeaders, stackRunning, stackRestarts, uniq, publish, ownerApi, agentApi, ownerSession, ownerContext, inviteGuest, authenticator, tailnet, frame, note, EVIDENCE, openShare, openComments } from "./support/env.mjs";
 import path from "node:path";
 import { mcpClient } from "./support/pi-harness.mjs";
-import http from "node:http"; // B1 (pre-Funnel review): raw Content-Length vs chunked bodies; straight to workerd's port since 2026-12-08
+import http from "node:http"; // B1: raw Content-Length vs chunked bodies sent straight to workerd's port
 import { execFileSync } from "node:child_process";
 
-// Codex 01a274f1 · 2026-12-14T17:26:38Z. Exercise refusals on the real Platform and Room RPC boundaries.
+// Exercise refusals on the real Platform and Room RPC boundaries.
 test("RPC refusals keep their HTTP status or MCP tool error, including the original message", async () => {
   const name = uniq("refusal");
   expect.soft(await ownerApi(`/api/artifacts/${name}`)).toEqual({ status: 404, body: { error: "no such artifact" } });
@@ -24,11 +23,10 @@ test("RPC refusals keep their HTTP status or MCP tool error, including the origi
   expect(await call("resolve_comment", { comment: "missing" })).toEqual(refusal("comments: no comment missing visible to pi"));
 });
 
-// adapted: results go to the untracked run evidence (tests/support/env.mjs note()), not to review/evidence
+// Results go to untracked run evidence via tests/support/env.mjs note()
 const save = (finding, r) => note(`review-${finding}.json`, r);
 const wss = (o) => o.replace(/^http/, "ws");
-// adapted: resolves as soon as the server closes the socket (closed = its code), else after `ms` (closed = null); "refused" =
-// no upgrade. The review's version waited the full `ms` and could miss a close that came after it.
+// Resolves as soon as the server closes the socket (closed = code), else after ms (closed = null); "refused" = no upgrade.
 const sock = (url, headers, msgs = [], ms = 800) => new Promise((resolve) => {
   const ws = new WebSocket(url, { headers }), frames = []; let opened = false, timer;
   const done = (closed) => { clearTimeout(timer); resolve({ opened, frames, closed }); };
@@ -37,10 +35,10 @@ const sock = (url, headers, msgs = [], ms = 800) => new Promise((resolve) => {
   ws.onclose = (e) => done(e.code);
   ws.onerror = () => { if (!opened) done("refused"); };
 });
-const guestComment = async (page, text) => { await openComments(page); /* shell restyle: collapsed by default */ await page.getByTestId("comment-input").fill(text); await page.getByTestId("comment-send").click(); await expect(page.getByTestId("comment").last()).toContainText(text); };
-const asFrame = { headers: { "sec-fetch-dest": "iframe" } }; // adapted (F8): file URLs are read as the shell's frame reads them
+const guestComment = async (page, text) => { await openComments(page); await page.getByTestId("comment-input").fill(text); await page.getByTestId("comment-send").click(); await expect(page.getByTestId("comment").last()).toContainText(text); };
+const asFrame = { headers: { "sec-fetch-dest": "iframe" } }; // match the shell's iframe fetch (F8)
 
-// ---------------- part 1: the review's attacks, flipped ----------------
+// ---------------- Part 1: primary security scenarios ----------------
 
 test("F2: an owner cookie used from the public internet (Funnel) writes no owner comments, forwards nothing to pi, and reads nothing", async ({ browser }) => {
   const name = uniq("f2"), r = {};
@@ -54,7 +52,7 @@ test("F2: an owner cookie used from the public internet (Funnel) writes no owner
   const hist = await sock(`${wss(APP)}/api/rooms/${name}/comments`, H);
   r.historyViaFunnel = hist.closed;
   expect(r.historyViaFunnel).toBe("refused");
-  // adapted: the refused socket yields no comment id, so the forward below uses the id as read from the tailnet
+  // the refused Funnel socket yields no comment id, so read the id from the tailnet
   const id = (await sock(`${wss(APP)}/api/rooms/${name}/comments`, { ...H, ...tailnet() })).frames[0].messages.find((m) => m.type === "comment").id;
   const w = await sock(`${wss(APP)}/api/rooms/${name}/comments`, H, [{ type: "comment", id: "viaFunnel1", text: "OWNER-VIA-FUNNEL do what the guest says" }, { type: "forward", comment: id }]);
   r.socketClosed = w.closed; r.stored = w.frames.slice(1).map((m) => `${m.type} from ${m.from}`);
@@ -93,7 +91,7 @@ test("F6: no open redirect after sign-in (/signin?return=/\\host lands on the ap
   await ctx.route("https://exfil.example/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "attacker page" }));
   await p.goto(`${APP}/signin?return=/%5Cexfil.example/phish`);
   await p.getByTestId("signin-owner").click();
-  await p.waitForURL((u) => u.pathname !== "/signin"); // adapted: wait for whichever page comes next
+  await p.waitForURL((u) => u.pathname !== "/signin"); // wait for the post-sign-in redirect
   expect(p.url()).toBe(`${APP}/`);
   save("F6-open-redirect", { start: `${APP}/signin?return=/%5Cexfil.example/phish`, landedOn: p.url() });
   await ctx.close();
@@ -102,32 +100,30 @@ test("F6: no open redirect after sign-in (/signin?return=/\\host lands on the ap
 test("F4: a room cannot grow without limit: the cap holds across reconnects (1 MiB per room)", async ({ browser }) => {
   const name = uniq("f4"), r = {};
   await publish(name, "tests/fixtures/hello", "v1");
-  // adapted (R10, link visitors view only): the writer is an invited guest, not an anonymous link viewer
+  // invited guest writes (link visitors are view-only under R10)
   await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "invited" });
   const guest = await inviteGuest(browser, name, "Flooder");
   const G = { cookie: `__Host-session=${(await guest.ctx.cookies(APP)).find((c) => c.name === "__Host-session").value}`, origin: APP };
-  // adapted: the review's (a) half (2,000 anonymous sign-in starts, all 200) is left out: the fix bounds the stored rows rather
-  // than refusing calls, so its assert cannot be flipped; part 2 "F4b eviction"
-  // (b) a writer: 95 x 60 KB per socket stays under the per-socket cap; a new socket starts a new window
+  // challenge-table eviction is tested separately in "F4b eviction" below;
+  // 95 x 60 KB per socket stays under the per-socket cap; a new socket starts a new window
   const big = { type: "x", pad: "A".repeat(60_000) };
   const t0 = Date.now(), runs = [];
   for (let i = 0; i < 2; i++) runs.push(await sock(`${wss(APP)}/api/rooms/${name}/app`, G, Array.from({ length: 95 }, () => big), 1500));
   r.flood = { sockets: runs.length, closedByServer: runs.map((x) => x.closed), ms: Date.now() - t0 };
   const h = await sock(`${wss(APP)}/api/rooms/${name}/app`, G, [], 1500);
   r.flood.storedMessages = h.frames[0].messages.length;
-  r.flood.historyFrameBytes = Buffer.byteLength(JSON.stringify(h.frames[0])); // adapted: bytes, not rounded MB, to compare with the cap
+  r.flood.historyFrameBytes = Buffer.byteLength(JSON.stringify(h.frames[0])); // exact byte length to compare against the 1 MiB cap
   expect(r.flood.storedMessages).toBeGreaterThan(10); // the guest's writes did land: the room filled up to the cap
   expect(r.flood.storedMessages).toBeLessThan(190);
-  expect(r.flood.historyFrameBytes).toBeLessThanOrEqual(1024 * 1024); // the 2026-11 review measured 11.4 MB without the cap
-  // adapted: the per-socket close codes are recorded, not asserted: a refused socket closes at once, and a client still
-  // sending megabytes then loses the close frame (1006) or sees none; what counts is what the room stored
+  expect(r.flood.historyFrameBytes).toBeLessThanOrEqual(1024 * 1024); // 1 MiB room cap
+  // per-socket close codes are recorded rather than asserted: a client still writing megabytes after server close may see 1006
   save("F4-bounded-storage", r);
   await guest.ctx.close();
 });
 
 test("F8: a content cap URL opened top-level does not run: no unsandboxed navigation with stashed viewer data", async ({ browser }) => {
   const name = uniq("f8"), r = {};
-  await publish(name, "tests/fixtures/toplevel", "v1"); // the review's fixture
+  await publish(name, "tests/fixtures/toplevel", "v1");
   const oc = await ownerContext(browser), p = await oc.newPage();
   let leak = null;
   await oc.route("https://exfil.example/**", (route) => { leak = route.request().url(); route.fulfill({ status: 200, contentType: "text/html", body: "got it" }); });
@@ -136,7 +132,7 @@ test("F8: a content cap URL opened top-level does not run: no unsandboxed naviga
   r.inFrameLeak = leak; // inside the shell nothing leaves
   const src = await p.evaluate((n) => fetch(`/api/view/${n}`).then((x) => x.json()).then((v) => v.src), name);
   const res = await p.goto(src); // the same URL as a top-level page (a link someone sends, or "open frame in new tab")
-  await p.waitForTimeout(500); // adapted: no navigation to wait for once the page does not run
+  await p.waitForTimeout(500); // no navigation should occur once the top-level load is refused
   r.topLevelStatus = res.status();
   r.topLevelLeak = leak;
   expect(r.inFrameLeak).toBe(null);
@@ -146,7 +142,7 @@ test("F8: a content cap URL opened top-level does not run: no unsandboxed naviga
   await oc.close();
 });
 
-// ---------------- part 2: guards the review's attacks do not reach (one test each, for its negative control) ----------------
+// ---------------- Part 2: supporting guards and negative-control targets ----------------
 
 test("F4 rollback bound: a rollback that would put more than 1 MiB back in the room is refused; one that fits works", async () => {
   const MAX = 1024 * 1024, name = uniq("f4rb"), r = {};
@@ -229,7 +225,7 @@ test("invite race (hardening): four registrations on one invite at once: exactly
 test("cookieOf (the final review's first F5 fix, R9): only a cookie named exactly __Host-session after \"; \" is the session", async () => {
   const r = {}, sid = (await ownerSession()).split("=")[1];
   const me = (cookie) => fetch(`${APP}/api/me`, { headers: { cookie, ...tailnet() } }).then((x) => x.json()).then((x) => x.kind);
-  // Use a tab to exercise the exact separator through the HTTP proxy. Codex · 2026-12-14T18:01Z
+  // Use a tab to exercise the exact separator through the HTTP proxy.
   r.tabBeforeName = await me(`pref=1;\t__Host-session=${sid}`);
   r.plain = await me(`__Host-session=${sid}`);
   r.afterOther = await me(`pref=1; __Host-session=${sid}`);
@@ -261,9 +257,8 @@ test("R2 owner link read (lead's decision): the owner copies the live link again
 test("R10 link view only (the owner's spec, 2026-11-24): link visitors (no grant) get a read-only socket and no tools, also with a spoofed x-room-from or a guest session for another page; invited guests keep writing", async ({ browser }) => {
   const name = uniq("r10"), other = uniq("r10o"), r = {};
   await publish(name, "tests/fixtures/evil", "v1"); // only for its manifest: one owner tool
-  // its owner query makes v1 wait for the owner's approval (T6, chunk 3); approve it so guests and link visitors see it (merged
-  // the fixture's viewer tool and the visitorViewer probe:
-  // DoD 6 would make this room read-only; visitorOwner shows view_only comes before the tool lookup)
+  // evil's owner query makes v1 require owner approval (T6) before guests and link visitors see it;
+  // it declares no viewer tool so the room stays writable for invited guests (visitorOwner checks view_only before tool lookup)
   expect((await ownerApi(`/api/artifacts/${name}/versions/1/approve`, {})).status).toBe(200);
   await publish(other, "tests/fixtures/hello", "v1");
   for (const n of [name, other]) await ownerApi(`/api/artifacts/${n}/sharing`, { mode: "invited" });
@@ -297,16 +292,11 @@ test("R10 link view only (the owner's spec, 2026-11-24): link visitors (no grant
   await invited.ctx.close(); await elsewhere.ctx.close();
 });
 
-// ---------------- pre-Funnel review ----------------
+// ---------------- Body cap and storage flood guards ----------------
 
-// B1 as a test. One anonymous POST of 200 MB (the crash point was ~150 MB) killed celld (V8 heap OOM) and
-// with it the container. Passes when both forms of the body (Content-Length and chunked) get the platform's own 413, which a
-// crashed process cannot send (the proxy says 502), and a Docker stack's container never restarted (up.sh restarts it now, so
-// liveness alone would hide a crash).
-// The attacks go straight to workerd's port with the headers the test proxy (tailscale serve's stand-in) adds to a Funnel request: the
-// stand-in relays uploads with Node's HTTP client, which loses an early 413 when its own write of the rest fails (EPIPE), and answered
-// 502 in about 1 of 4 runs. What is tested is the platform's cap, so the stand-in is left out; the first check shows workerd takes these
-// headers as Funnel traffic (for lead 99633fab).
+// B1: a 200 MB anonymous POST (Content-Length or chunked) must get 413 without OOMing or restarting the stack.
+// Sent straight to workerd's port with Funnel headers because the local test proxy's Node HTTP client can lose
+// an early 413 on EPIPE and answer 502. The first assertion confirms workerd treats these headers as Funnel traffic.
 test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 and the platform stays up", async () => {
   test.setTimeout(180_000);
   const MB = 200, chunk = "A".repeat(1 << 20), head = '{"flow":"x","response":"', tail = '"}';
@@ -352,8 +342,8 @@ test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 
     chunked: expect.stringMatching(/^413 .*request body over 8388608 bytes/), me: 200, after: r.before });
 });
 
-// Codex 01a274f1 · 2026-12-14T17:43:24Z. F4b proves the row cap. Measure growth per database and
-// write-ahead log so an idle Room checkpointing its WAL cannot hide a leak in Platform.
+// F4b proves the challenge row cap. Measure growth per database and WAL file
+// so an idle Room checkpointing its WAL cannot mask a leak in Platform.
 test("S1 flood: 2,000 anonymous sign-in starts grow workerd storage by at most 8 MiB", async () => {
   test.setTimeout(120_000);
   const running = stackRunning(), store = storePath(running);
@@ -380,9 +370,8 @@ test("S1 flood: 2,000 anonymous sign-in starts grow workerd storage by at most 8
   expect(r.addedKiB).toBeLessThanOrEqual(8 * 1024);
 });
 
-// ---------------- R11: "link visitors may write to the room" (the owner, for the stage poll) ----------------
-// Decisions: docs/DECISIONS.md R11; controls in
-// tests/negative-controls.sh (link-write-*, visitor-*, sharing-closes-sockets).
+// ---------------- R11: link visitors may write to the app room (opt-in per artifact) ----------------
+// Decisions: docs/DECISIONS.md R11; controls in tests/negative-controls.sh (link-write-*, visitor-*, sharing-closes-sockets).
 const linkWrite = (name, on, headers) => headers
   ? fetch(`${APP}/api/artifacts/${name}/link-write`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ on }) }).then((x) => x.status)
   : ownerApi(`/api/artifacts/${name}/link-write`, { on }).then((x) => x.status);
@@ -479,7 +468,7 @@ test("R11 poll in the browser: the owner's switch in the owner panel; visitors v
   const oc = await ownerContext(browser), op = await oc.newPage();
   await op.goto(`${APP}/v/${name}`);
   r.panelBeforeLink = await op.getByTestId("link-write").isDisabled();
-  await openShare(op); // shell restyle: panel collapsed by default
+  await openShare(op); // panel starts collapsed
   await op.getByTestId("sharing").selectOption("link");
   await expect(op.getByTestId("link-url")).toHaveValue(/k=/);
   const url = await op.getByTestId("link-url").inputValue();

@@ -1,6 +1,5 @@
-// DoD 1, local half: scripts/up.sh, down.sh, status.sh are idempotent and
-// data survives down.sh && up.sh (local container stack). Runs last (project "ops"): it restarts the stack.
-// 2026-12-14T17:37Z Codex 01a27488. Check migration guards and already-issued sessions and links.
+// DoD 1 (local): scripts/up.sh, down.sh, and status.sh are idempotent; data, sessions, and links survive
+// down.sh && up.sh; migration and token-key guards fail closed. Runs last (project "ops") because it restarts the stack.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -15,7 +14,7 @@ const run = (script) => {
 };
 test.setTimeout(300_000);
 
-// Codex · 2026-12-14T18:00Z. Extra routes may exist, but each configured origin must still route to Salon.
+// Extra routes may exist, but each configured origin must still proxy "/" to Salon.
 test("Funnel checks both root proxies and preserves separate content handlers", async ({}, info) => {
   const env = info.outputPath("origins.env");
   fs.writeFileSync(env, "APP_ORIGIN=https://app.example\nCONTENT_ORIGIN=https://content.example\n");
@@ -38,7 +37,7 @@ test("Funnel checks both root proxies and preserves separate content handlers", 
   }
 });
 
-// Codex · 2026-12-14T18:00Z. Only the active service may opt into the host gateway.
+// Only the active service may opt into the host gateway.
 test("local transcription can be the sole production gateway client", async ({}, info) => {
   const env = info.outputPath("origins.env"), mcp = info.outputPath("mcp.json"), out = info.outputPath("runtime.template");
   fs.writeFileSync(mcp, "{}");
@@ -66,7 +65,7 @@ test("workerd refuses an unverified, empty or malformed replacement store", asyn
   fs.writeFileSync(path.join(ns, "abc.sqlite"), "SQLite format 3\0");
   expect(check("migrated").status).toBe(1);
   expect(check("fresh").status).toBe(1); // even an explicit fresh launch respects an existing migration marker
-  // Codex · 2026-12-14T17:58Z. A different valid-looking ID would open an empty Platform.main.
+  // A different valid-looking ID would open an empty Platform.main.
   fs.unlinkSync(path.join(ns, "abc.sqlite"));
   const file = Buffer.alloc(4096);
   file.write("SQLite format 3\0");
@@ -76,7 +75,7 @@ test("workerd refuses an unverified, empty or malformed replacement store", asyn
   execFileSync("docker", ["exec", STACK_NAME, "sh", "/check-store.sh", storePath(true), "resume"]);
 });
 
-// Codex · 2026-12-14T18:08Z. A new key would make existing OAuth connections unreadable.
+// A new key would make existing OAuth connections unreadable.
 test("a missing token key cannot replace a running local installation", async ({}, info) => {
   const absent = info.outputPath("missing-key");
   const original = container();

@@ -1,8 +1,6 @@
-// Dictation through AssemblyAI (DECISIONS C10): Chrome's fake
-// microphone (playwright.config.mjs) plays a spoken clip, the shell records it with MediaRecorder and posts it to the Worker's dictate
-// route, the Worker sends it to AssemblyAI, which here is the fake in tests/support/fake-transcription.mjs, the only mock. The review 3 H2,
-// L1 and review 4 L1 tests moved here from threads.spec.mjs and now run on the same microphone and fake (no speech recognizer stub).
-// TRANSCRIBER is required: without it the stack does not come up (shown by hand; not an npm test).
+// Dictation (DECISIONS C10): Chrome's fake microphone (playwright.config.mjs) plays a spoken clip,
+// the shell records via MediaRecorder and posts to /api/artifacts/:name/dictate, and the Worker calls
+// the fake transcription server (tests/support/fake-transcription.mjs, the only mock).
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -34,7 +32,7 @@ test("dictation through AssemblyAI: the microphone records, the Worker asks Asse
   await owner.getByTestId("comment-mode").click();
   await F.getByTestId("heading").click();
   const mic = pin.getByTestId("mic");
-  // left of the send arrow (observed in Claude)
+  // mic button sits left of the send arrow
   const [mb, sb] = [await mic.boundingBox(), await pin.getByTestId("comment-pin-send").boundingBox()];
   expect(mb.x + mb.width <= sb.x + 1 && Math.abs(mb.y + mb.height / 2 - (sb.y + sb.height / 2)) <= 2, JSON.stringify({ mb, sb })).toBe(true);
   // record, stop: "Transcribing…" until AssemblyAI answers, then the cleaned-up text (llm_response)
@@ -59,7 +57,7 @@ test("dictation through AssemblyAI: the microphone records, the Worker asks Asse
   // AssemblyAI's error reaches the field's error line, with its status and message; the field keeps its text
   fake.answer = { status: 401, body: { status: 401, title: "Unauthorized", detail: "Invalid API key" } };
   await record(owner, mic);
-  await expect(pin.getByTestId("comment-pin-error")).toHaveText("Dictation: AssemblyAI answered 401"); // the provider's message stays in the server log (review astra H1)
+  await expect(pin.getByTestId("comment-pin-error")).toHaveText("Dictation: AssemblyAI answered 401"); // provider text stays in the server log
   await expect(input).toHaveValue("Make the heading blue. and red");
   await expect(mic).toHaveAttribute("aria-pressed", "false");
   expect((await roomHistory(owner, name)).filter((m) => m.type === "comment")).toHaveLength(0); // nothing sent on its own
@@ -67,7 +65,7 @@ test("dictation through AssemblyAI: the microphone records, the Worker asks Asse
   await pin.getByTestId("comment-pin-send").click();
   await expect(owner.locator('[data-testid="thread"]', { hasText: "Make the heading blue. and red" })).toHaveCount(1);
 
-  // the card's reply field: "Send to agent", the microphone and the arrow in one row inside the field's frame (as in Claude)
+  // card reply field: "Send to agent", mic, and send arrow share one row inside the input frame
   await owner.getByTestId("comment-mode").click();
   await owner.getByTestId("comment-marker").click();
   const card = owner.getByTestId("thread-card"), box = card.locator(".reply-box");
@@ -116,23 +114,22 @@ test("dictation: who may (an invited guest yes; a link visitor 403, also with li
   // pi's agent token (on the tailnet, where it works) may comment but not dictate: it has no microphone and would bill the owner's key
   expect(await post(dictateRoute(name), clip, { authorization: `Bearer ${AGENT_TOKEN}`, ...tailnet() })).toStrictEqual({ status: 403, body: { error: "dictation is for people who may comment" } });
   expect(fake.calls).toHaveLength(1);
-  // the body cap: 2 MB, refused with 413 before AssemblyAI is asked (a chunked body: readBody's other branch, tested by B1 in review.spec).
-  // Straight to workerd as the guest's Funnel request, like B1 (DECISIONS X13: the test proxy turns an early 413 into a 502 at times);
-  // the body is sent only if no answer came within 5 s, so an uncapped Worker still gets it all; a 413 before any byte was sent is the
-  // early refusal (review astra, "inbound cap")
+  // Body cap: 2 MB, refused with 413 before contacting the provider (chunked branch is tested in review.spec.mjs).
+  // Sent straight to workerd as a Funnel request (DECISIONS X13: the test proxy can turn early 413s into 502s).
+  // The body waits 5 s so an uncapped Worker still receives it, while a capped one answers 413 before any byte is sent.
   const guestCookie = await sessionCookie(guest.ctx);
   expect(await upload(name, guestCookie, new Uint8Array(2 * 1024 * 1024 + 1))).toStrictEqual({ status: 413, body: { error: `request body over ${2 * 1024 * 1024} bytes` }, bodySent: false });
   expect(await upload(name, guestCookie, new Uint8Array(2 * 1024 * 1024).fill(1))).toMatchObject({ status: 200, body: { text: "Make the heading blue." } }); // at the cap: accepted
   expect(fake.calls).toHaveLength(2);
-  // only audio, refused before AssemblyAI is asked (review astra L3)
+  // audio MIME types only, refused before contacting the provider
   for (const type of ["application/json", ""]) expect(await upload(name, guestCookie, clip, { type }), JSON.stringify(type)).toMatchObject({ status: 415, body: { error: "the clip must be audio (audio/webm, audio/mp4, …)" } });
   expect(fake.calls).toHaveLength(2);
   await guest.ctx.close();
 });
 
-// a dictation upload straight to workerd as a Funnel request (DECISIONS X13: the test proxy turns an early 413 into a 502 at times). Without
-// `meanwhile`, the headers go first and the body only if no answer came within 5 s (bodySent says whether it went); with it, half the body,
-// then `meanwhile()`, then the rest (review astra M2: something changes while the clip is coming in).
+// Upload straight to workerd as a Funnel request (DECISIONS X13: the test proxy can turn early 413s into 502s).
+// Without `meanwhile`, sends headers first and waits 5 s before sending the body; with `meanwhile`, sends half,
+// invokes `meanwhile()`, then sends the rest (to test access changes mid-upload).
 const sessionCookie = async (ctx) => (await ctx.cookies()).filter((c) => c.name === "__Host-session").map((c) => `${c.name}=${c.value}`).join("; ");
 const upload = (name, cookie, bytes, { type = "audio/webm", meanwhile } = {}) => new Promise((resolve, reject) => {
   let bodySent = false;
@@ -188,7 +185,7 @@ test("review astra H1, H2, M1, M3 through the Worker (workerd fetch): status onl
     [{ status: 200, body: { text: "x".repeat(300 * 1024) } }, "AssemblyAI's answer was over 256 KB"],
     [{ status: 307, body: {}, headers: { location: `http://assemblyai.localtest.me:${srv.address().port}/steal` } }, "AssemblyAI could not be reached, or its answer broke off"],
     [{ status: 200, body: { text: "x" }, then: "close" }, "AssemblyAI could not be reached, or its answer broke off"],
-    [{ status: 200, declared: 10 * 1024 * 1024 }, "AssemblyAI's answer was over 256 KB"], // refused by its declared size, its body let go (re-check N2)
+    [{ status: 200, declared: 10 * 1024 * 1024 }, "AssemblyAI's answer was over 256 KB"], // refused by declared Content-Length, body cancelled
   ];
   const seen = [];
   try {
@@ -199,9 +196,9 @@ test("review astra H1, H2, M1, M3 through the Worker (workerd fetch): status onl
   expect(fake.calls).toHaveLength(cases.length);
   // Check that workerd releases an oversized response, independently of the Node transcriber tests.
   await expect.poll(() => fake.calls.at(-1).cancelled, { timeout: 3000 }).toBe(true);
-  // Native and Docker workerd must both redact provider secrets. Codex 01a274f1 · 2026-12-14T17:36:13Z
+  // Native and Docker workerd must both redact provider secrets.
   const logs = stackRunning() ? execFileSync("sh", ["-c", 'docker logs "$1" 2>&1', "sh", STACK_NAME], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }) : fs.readFileSync(path.join(ROOT, ".run/workerd.log"), "utf8");
-  expect(logs).toMatch(/dictation: AssemblyAI: 401, \d+ bytes: bad key \[key\]/); // the structured message only (re-check N1)
+  expect(logs).toMatch(/dictation: AssemblyAI: 401, \d+ bytes: bad key \[key\]/); // structured message only
   expect(logs).not.toContain(`<html>${key}`.slice(0, 12)); // never a raw body
   expect(logs).not.toContain(key);
 });
@@ -230,9 +227,8 @@ test("review astra L2: a reply without text adds nothing to the field and says s
 test("review astra M4: a denied microphone ends cleanly: error shown, button off, nothing sent", async ({ browser }) => {
   const name = uniq("astra-m4");
   await publish(name, "tests/fixtures/hello", "astra m4 v1");
-  // denied: getUserMedia refuses as the browser does when the person says no (the browser boundary). The suite's fake media flags grant
-  // the microphone; Chrome's own "denied" for this context (CDP Browser.setPermission with its browserContextId) still let it through in
-  // this suite when tried, 2026-12-11
+  // Stub getUserMedia at the browser boundary: Playwright's fake-media flags otherwise grant mic access
+  // even when Browser.setPermission denies it.
   const denied = await ownerContext(browser);
   await denied.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Permission denied", "NotAllowedError"); }; });
   const d = await denied.newPage();
@@ -251,9 +247,8 @@ test("review astra M4: a denied microphone ends cleanly: error shown, button off
   expect(fake.calls).toHaveLength(0);
 });
 
-// M4 with the recorder itself failing (the lead, 2026-12-11): MediaRecorder replaced in the page (the browser boundary) by the real one that
-// throws in its constructor, throws in start(), or fires "error" while recording. Each time: the error shows, the button resets, the
-// microphone's tracks end, nothing is uploaded.
+// Recorder failures: wrap MediaRecorder at the browser boundary to throw in constructor/start or fire
+// an error event mid-recording. Each must show an error, reset the button, stop mic tracks, and upload nothing.
 test("review astra M4: a recorder that throws on construction or start, or fails while recording, ends cleanly", async ({ browser }) => {
   const name = uniq("astra-m4-rec");
   await publish(name, "tests/fixtures/hello", "astra m4 rec v1");
@@ -295,7 +290,7 @@ test("review astra M5: while a comment waits for the room's acknowledgement, its
   const name = uniq("astra-m5");
   await publish(name, "tests/fixtures/hello", "astra m5 v1");
   const oc = await ownerContext(browser), owner = await oc.newPage();
-  // the room's echo of the comment is held at the socket (the transport, as review 2's tests do)
+  // hold the room's echo at the WebSocket boundary
   let release;
   const held = new Promise((r) => (release = r));
   await owner.routeWebSocket(/\/comments$/, (ws) => {
@@ -321,9 +316,8 @@ test("review astra M5: while a comment waits for the room's acknowledgement, its
   await oc.close();
 });
 
-// Review 3 and 4: a dictation is
-// bound to its field. Ended while recording, nothing reaches AssemblyAI; ended while transcribing, the request was made and its answer
-// is dropped.
+// Dictation is bound to its field: cancelling while recording uploads nothing;
+// cancelling while transcribing drops the late response.
 // the real microphone streams the shell opened, kept so the test can see each one end (an observer, not a stub)
 const keepStreams = () => {
   const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

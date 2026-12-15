@@ -1,5 +1,4 @@
-/* Shell restyle: one slim bar, the page fills the rest, Share and Comments are panels that
-   stay collapsed until asked for. Calm, warm neutrals; one dark primary button. */
+/* Salon shell: slim dark top bar, full-bleed page stage, collapsible Share and Comments panels. */
 :root {
   --bg: #faf9f6; --surface: #fff; --line: #e7e4dd; --line-soft: #f0eee9; --text: #1f1e1c; --muted: #6f6b63; --accent: #c4633f;
   --ok: #2f8a4c; --warn-bg: #fbf3e2; --warn-line: #ecd9ac; --bar-h: 48px; --radius: 10px;
@@ -9,7 +8,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-#root { min-height: 100vh; display: flex; flex-direction: column; } /* header + page; the viewer takes the rest (no fixed header height) */
+#root { min-height: 100vh; display: flex; flex-direction: column; }
 a { color: var(--text); text-underline-offset: 2px; }
 button, select, input, textarea { font: inherit; color: inherit; }
 button { padding: 6px 12px; border: 1px solid var(--text); background: var(--text); color: #fff; border-radius: 8px; cursor: pointer; font-weight: 500; white-space: nowrap; }
@@ -23,8 +22,7 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .error { color: #b3261e; margin: 0; }
 .spacer { flex: 1; }
 
-/* the one bar (home / sign-in / invite pages: .top; the viewer page: .bar) */
-/* dark like Claude Artifacts; the Share panel inside .bar keeps the light look */
+/* top bar (.top on non-viewer pages, .bar on the viewer page) */
 .top, .bar { --bar-bg: #1f1f1e; --bar-text: #ecebe8; --bar-muted: #a29e96; --bar-hover: #2f2e2c; --bar-line: #3a3936;
   height: var(--bar-h); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--bar-bg); color: var(--bar-text); border-bottom: 1px solid #000; }
 .brand { font-weight: 600; text-decoration: none; color: var(--bar-muted); flex: none; }
@@ -57,16 +55,16 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .toggle { flex: none; background: transparent; color: var(--bar-text); border-color: var(--bar-line); position: relative; }
 .toggle:hover { background: var(--bar-hover); }
-.toggle.primary { background: var(--bar-hover); color: var(--bar-text); border-color: var(--bar-hover); } /* Share: a quiet filled button with a lock, like Claude (share-popover) */
+.toggle.primary { background: var(--bar-hover); color: var(--bar-text); border-color: var(--bar-hover); }
 .toggle.primary:hover { background: var(--bar-line); }
-.toggle.toggle[aria-expanded="true"] { background: var(--bar-hover); color: var(--bar-text); border-color: var(--bar-muted); } /* open: also beats .primary:hover */
+.toggle.toggle[aria-expanded="true"] { background: var(--bar-hover); color: var(--bar-text); border-color: var(--bar-muted); } /* doubled class beats .primary:hover */
 .toggle[data-attention]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bar-bg); }
 
 .stage { flex: 1; display: flex; min-height: 0; position: relative; }
 .frame { flex: 1; display: flex; min-width: 0; }
 .frame iframe { flex: 1; border: 0; background: #fff; }
 
-/* panels: Share drops down under its button; Comments slides in from the right beside the page */
+/* Share popover and Comments sidebar */
 .panel h2 { font-size: 14px; font-weight: 600; margin: 0; }
 .share { color: var(--text); position: absolute; top: calc(var(--bar-h) - 4px); right: 12px; width: 380px; max-height: calc(100dvh - var(--bar-h) - 16px); overflow: auto;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(31,30,28,.14), 0 2px 6px rgba(31,30,28,.06);
@@ -81,7 +79,6 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .invite-url { width: 100%; font-size: 12px; color: var(--muted); background: var(--bg); }
 .warning { color: #8a5a00; font-size: 13px; margin: 0; }
 .share .notice { border: 1px solid var(--warn-line); border-radius: 8px; }
-/* share popover like Claude Artifacts: title, invite, people, general access, footer */
 .share > h2 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share .person { display: flex; align-items: center; gap: 10px; }
 .share .avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #7c5cd6; color: #fff; font-size: 12px; font-weight: 600; }
@@ -95,20 +92,17 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .toggle .lock { margin: -2px 6px 0 0; vertical-align: middle; }
 
 .comments { flex: none; width: 340px; padding: 14px 16px; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 10px; overflow: auto; animation: slide .18s ease-out; }
-.comments .threads { flex: 1; display: flex; flex-direction: column; gap: 10px; } /* open threads, then the resolved toggle and list */
+.comments .threads { flex: 1; display: flex; flex-direction: column; gap: 10px; }
 .comments ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .comments textarea { min-height: 72px; resize: vertical; }
 .comments > button { align-self: flex-end; }
-/* comment threads */
 :is(.comments, .thread-card) .thread { display: flex; flex-direction: column; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
 :is(.comments, .thread-card) .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 :is(.comments, .thread-card) .badge { padding: 0 6px; border-radius: 8px; background: var(--line-soft); color: var(--muted); }
 :is(.comments, .thread-card) .badge.done { background: #e5f2e8; color: var(--ok); }
-/* comment states: pi is working on a thread; resolved ones fold away */
 :is(.comments, .thread-card) .working { margin: 2px 0 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 :is(.comments, .thread-card) .working .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
-/* comments filter menu: Show resolved moved here from a toggle under the list */
 .comments .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .comments .filter { position: relative; }
 .comments .filter > button { padding: 4px 6px; color: var(--muted); display: flex; }
@@ -117,38 +111,36 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .comments .menu button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; background: transparent; color: var(--text); border: 0; border-radius: 6px; font-weight: 400; font-size: 13px; text-align: left; }
 .comments .menu button:hover { background: var(--line-soft); }
 .comments .menu .tick { width: 14px; color: var(--accent); }
-:is(.comments, .thread-card) .thread[data-resolved="true"] { opacity: .7; } /* one list since review finding 4 */
-:is(.comments, .thread-card) .reply { display: flex; align-items: baseline; gap: 6px; margin: 0 0 0 8px; padding-left: 8px; border-left: 2px solid var(--line); } /* row with its age: ec-shell 2026-12-07 */
+:is(.comments, .thread-card) .thread[data-resolved="true"] { opacity: .7; }
+:is(.comments, .thread-card) .reply { display: flex; align-items: baseline; gap: 6px; margin: 0 0 0 8px; padding-left: 8px; border-left: 2px solid var(--line); }
 button.small { padding: 1px 7px; font-size: 11px; border-radius: 6px; }
 @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
 @keyframes drop { from { transform: translateY(-4px); opacity: 0; } }
 
-/* chunk 3: approval / connect notices, consent dialog */
+/* approval/connect notices and consent dialog */
 .notice { padding: 10px 14px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); font-size: 13px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .consent { position: absolute; inset: 24px auto auto 50%; transform: translateX(-50%); width: min(460px, 90%); z-index: 2; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: 0 12px 40px rgba(31,30,28,.16); }
 .consent h2 { font-size: 17px; margin: 0 0 8px; }
 
-/* phone: the bar stays one line; panels overlay the page at full width */
+/* narrow viewports: single-line bar, full-width overlay panels */
 @media (max-width: 640px) {
   .top, .bar { padding: 0 10px; gap: 8px; }
-  .bar .who { display: none; } /* the home link stays: the title truncates instead */
+  .bar .who { display: none; }
   .toggle { padding: 6px 10px; }
   .share { left: 8px; right: 8px; width: auto; }
   .comments { position: absolute; inset: 0; width: auto; border-left: 0; z-index: 3; }
 }
-/* comment pins: the comment-mode button, the composer pinned to the picked element, quotes in threads */
+/* comment mode, pin composer and marker overlay */
 .toggle.icon { padding: 4px 9px; }
 .toggle[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; }
 .stage[data-comment-mode] .frame { outline: 2px solid #2563eb; outline-offset: -2px; }
 .pin { position: absolute; z-index: 4; width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(31,30,28,.18); }
-.pin .pin-location { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* Claude-like location line, e.g. Option › button "Vote" */
+.pin .pin-location { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pin textarea { min-height: 64px; resize: none; border: 0; padding: 2px 0; background: transparent; }
-.pin textarea:focus, .pin textarea:focus-visible { outline: none; } /* like Claude's field: no border; an orange ring read like an error (lead, 2026-12-08) */
+.pin textarea:focus, .pin textarea:focus-visible { outline: none; } /* card border shows focus instead (.pin:focus-within) */
 .pin .row { display: flex; gap: 8px; align-items: center; }
 .pin .check { display: flex; gap: 6px; align-items: center; margin: 0; white-space: nowrap; }
 :is(.comments, .thread-card) [data-testid="comment"] { white-space: pre-wrap; }
-/* comments like Claude's (for lead 99633fab): author + age, @pi chip, collapsed replies with a reply box,
-   resolve per thread and Resolve all; markers on the page in comment mode (the layer has the frame's box) */
 .frame-wrap { flex: 1; display: flex; min-width: 0; position: relative; }
 .markers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
 .marker { position: absolute; pointer-events: auto; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; transform: translateY(-100%); transform-origin: 0 100%;
@@ -175,31 +167,25 @@ button.link:hover { background: none; color: var(--text); text-decoration: under
 :is(.comments, .thread-card) .reply p { margin: 0; flex: 1; white-space: pre-wrap; }
 :is(.comments, .thread-card) .reply-box { display: flex; gap: 6px; align-items: flex-end; margin-left: 8px; }
 :is(.comments, .thread-card) .reply-box textarea { flex: 1; min-height: 32px; font-size: 13px; padding: 5px 8px; }
-.comments .head { position: sticky; top: -14px; z-index: 2; margin: -14px 0 0; padding: 14px 0 6px; background: var(--surface); } /* header stays while the threads scroll (ec-shell) */
+.comments .head { position: sticky; top: -14px; z-index: 2; margin: -14px 0 0; padding: 14px 0 6px; background: var(--surface); }
 :is(.comments, .thread-card) .reply .chip { font-size: 11px; }
-:is(.comments, .thread-card) .reply-agent { display: flex; gap: 6px; align-items: center; margin: 0 0 0 8px; font-size: 12px; } /* replies to pi (ec-shell, 2026-12-07) */
-/* text-range and region comments (chunk 3): the quote in the composer, the live/picked region box,
-   the highlight over a found quote (Claude's exact drawing not observed: kept simple) */
+:is(.comments, .thread-card) .reply-agent { display: flex; gap: 6px; align-items: center; margin: 0 0 0 8px; font-size: 12px; }
+/* text-range quotes, region boxes and highlights */
 .pin .pin-quote { margin: 0; padding: 2px 0 2px 8px; border-left: 3px solid #c9c5bc; color: var(--text); font-size: 13px; max-height: 4.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
-.region-box { position: absolute; border: 1.5px dashed #d4a017; pointer-events: none; } /* dashed amber, as in Claude */
-.region-box::before { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #d4a017; transform: translate(-50%, -50%); } /* the drag's start corner */
+.region-box { position: absolute; border: 1.5px dashed #d4a017; pointer-events: none; }
+.region-box::before { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #d4a017; transform: translate(-50%, -50%); } /* drag start corner */
 .region-box[data-corner^="n"]::before { top: 0; } .region-box[data-corner^="s"]::before { top: 100%; }
 .region-box[data-corner$="w"]::before { left: 0; } .region-box[data-corner$="e"]::before { left: 100%; }
-.region-box.saved::before { display: none; } /* a saved region: no start dot (as in Claude) */
+.region-box.saved::before { display: none; }
 .marker.draft { display: grid; pointer-events: none; background: #4b5563; box-shadow: 0 0 0 3px rgb(37 99 235 / .5), 0 2px 8px rgb(0 0 0 / .25); }
 .span-highlight { position: absolute; pointer-events: auto; cursor: pointer; background: rgb(242 201 76 / .35); border-bottom: 2px solid #f2c94c; mix-blend-mode: multiply; }
 .span-highlight[data-highlight] { background: rgb(242 201 76 / .6); }
-/* small round after chunk 3: the range being written is highlighted like a saved one; the composer
-   sends with a round arrow, as in Claude */
 .span-highlight.draft { pointer-events: none; cursor: default; }
 .pin .send { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--text); }
 .pin .send:hover { background: var(--line-soft); }
-/* composer details like Claude's range composer: the quote bar is muted grey (the yellow
-   stays on the page), the card gets a thin blue frame while its field has focus, the plain send arrow is grey while the field is empty */
 .pin:focus-within { border-color: #2563eb; }
 .pin:has(textarea:placeholder-shown) .send { color: #c9c5bc; }
-/* saved regions, region labels and marker previews (observed in Claude) */
-.pin .pin-region-label { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* small and muted like Claude's, not bold (2026-12-08) */
+.pin .pin-region-label { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(.comments, .thread-card) .thread-location { margin: 0; color: var(--muted); font-size: 11px; }
 .marker-preview { position: absolute; z-index: 4; width: 240px; padding: 10px 12px; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .14); font-size: 13px; }
 .marker-preview .by { display: flex; align-items: center; gap: 6px; }
@@ -207,7 +193,7 @@ button.link:hover { background: none; color: var(--text); text-decoration: under
 .marker-preview time { color: var(--muted); font-size: 11px; }
 .marker-preview p { margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* the open thread as a card at its marker (as in Claude): the panel's thread row inside a popover */
+/* open thread card popover */
 .thread-card { position: absolute; z-index: 5; width: 320px; max-height: 70%; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(31,30,28,.18); font-size: 13px; }
 .thread-card ul { list-style: none; margin: 0; padding: 0; }
 .thread-card .thread, .thread-card .thread[data-highlight], .thread-card .thread:hover { cursor: default; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
@@ -218,26 +204,24 @@ button.link:hover { background: none; color: var(--text); text-decoration: under
 .thread-card .card-menu .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; min-width: 140px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .12); }
 .thread-card .card-menu .menu button { width: 100%; padding: 6px 8px; background: transparent; color: var(--text); border: 0; border-radius: 6px; font-weight: 400; font-size: 13px; text-align: left; }
 .thread-card .card-menu .menu button:hover { background: var(--line-soft); }
-.thread-card .reply-box, .edit-box { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; } /* the Edit field is framed like the composer (2026-12-08) */
+.thread-card .reply-box, .edit-box { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .thread-card .reply-box:focus-within, .edit-box:focus-within { border-color: #2563eb; }
 .thread-card .reply-box textarea, .edit-box textarea { border: 0; padding: 2px 0; resize: none; background: transparent; }
 .thread-card .reply-box textarea:focus, .thread-card .reply-box textarea:focus-visible, .edit-box textarea:focus, .edit-box textarea:focus-visible { outline: none; }
 .thread-card .reply-box .send { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--text); }
 .thread-card .reply-box:has(textarea:placeholder-shown) .send { color: #c9c5bc; }
 
-/* dictation (2026-12-08): the microphone left of the send arrow, as in Claude; red while recording (2026-12-11). In the card the reply field is laid
-   out like the composer: the field, then one row with "Send to agent", the microphone and the arrow, inside the frame */
+/* dictation button and status */
 .mic { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--muted); flex: none; }
 .mic:hover { background: var(--line-soft); color: var(--text); }
 .mic[aria-pressed="true"] { color: #b3261e; background: rgb(179 38 30 / .1); }
-/* while AssemblyAI transcribes the clip */
 .mic:disabled { opacity: .5; cursor: progress; }
 .mic-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .thread-card .reply-box { flex-direction: column; align-items: stretch; gap: 4px; margin-left: 0; }
 .thread-card .reply-box .row { display: flex; align-items: center; gap: 6px; }
 .thread-card .reply-box .reply-agent { margin: 0; }
 
-/* the thread menu (2026-12-08, Claude parity): Edit, Move pin, Delete thread */
+/* thread menu actions (Edit, Move pin, Delete) */
 .menu .danger, button.danger { color: #b3261e; }
 button.small.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
 .edited { color: var(--muted); font-size: 11px; }

@@ -1,14 +1,9 @@
-# the one place that renders a local stack's config (chunk 3's scripts/tools-env.sh and scripts/local-mcp.mjs folded in, L3).
-# Sourced by stack.sh and dev.sh; tests/support/env.mjs runs it too and reads the files it writes. For CORE_PROXY_PORT (default
-# 8340), with one rule (every *.localtest.me:<port> moves by CORE_PROXY_PORT - 8340):
-#   LOCAL_ENV       .run/local-<port>.env       from infra/local.env (the two origins)
-#   MCP_CONFIG      .run/local-<port>.mcp.json  from infra/local.mcp.json (the owner's MCP servers; the egress allowlist derives from it)
-#   ADD_HOSTS       --add-host <name>:host-gateway for those *.localtest.me names (inside a container they must mean the Mac,
-#                   where npm test runs the fixture servers)
-#   TOKEN_KEY_FILE  path of the AES key for stored OAuth tokens: CORE_TOKEN_KEY_FILE or .run/<stack>-token-key (up.sh and
-#                   dev.sh call ensure_token_key, which creates it 0600 for new stores only (Codex 2026-12-14T18:09Z); prod: TOKEN_KEY_FILE in infra/prod.env, see stack.sh). Sourcing renders only; the key comes from ensure_token_key.
-#                   and for the fake transcription service's name in ASSEMBLYAI_DICTATION_ORIGIN / TRANSCRIBE_BASE_URL
-# 2026-12-14T17:26Z Codex 01a27488. Ports: proxy +0, workerd +1, tailnet door +2, loop relay +3, canary +4, studio +5, items +6, rogue +7 (off-list origin +8), fake transcription services +9.
+# stack.sh, dev.sh and tests/support/env.mjs share one port map (L3).
+# Shift every *.localtest.me port by CORE_PROXY_PORT - 8340. Relative to the proxy:
+# +1 workerd, +2 test tailnet, +3 loop relay, +4 canary, +5 studio, +6 items,
+# +7 rogue server, +8 unlisted origin, +9 transcription.
+# Docker must resolve the fixture names to the host running the test servers.
+# Sourcing renders config only. Call ensure_token_key only for a new store.
 PX=${CORE_PROXY_PORT:-8340}; mkdir -p .run
 render() { perl -pe "s/(\.localtest\.me:)(\d+)/\$1.(\$2 - 8340 + $PX)/ge" "$1"; }
 LOCAL_ENV=.run/local-$PX.env; render infra/local.env > $LOCAL_ENV

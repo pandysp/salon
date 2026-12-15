@@ -1,12 +1,8 @@
-// A fake of the transcription services dictation can use
-// (src/worker/transcribers.ts), the one mock, at the boundary (the Worker's request leaves the stack here). One server in the test process,
-// on proxy port + 9 (the stack's ASSEMBLYAI_DICTATION_ORIGIN and TRANSCRIBE_BASE_URL, infra/local.env), with one route per service:
-//  - AssemblyAI's Dictation API: POST /v1/transcribe, the raw key in Authorization (no "Bearer"), one multipart part `audio`, no `config`;
-//  - OpenAI-compatible: POST /v1/audio/transcriptions, "Bearer <key>" or none, parts `file` (named clip.<ext>), `model` (the configured model),
-//    `response_format` = json, and `language` only if the run configured one (recorded; the test checks its value).
-// Both check an audio type (as the browser recorded it) and bytes. A request that breaks a rule is answered 400 with the reason. Tests set
-// the answer, hold it, or make it fail (review astra 2026-12-11: a raw body, extra headers such as a redirect's Location, a body with no
-// declared length, an answer that stalls or breaks off after its headers). Add a service: its path in ROUTES and its rules below.
+// Local HTTP fake for transcription providers (src/worker/transcribers.ts) on proxy port + 9.
+// Validates each provider's request contract (raw key + `audio` for AssemblyAI; optional Bearer +
+// `file` clip.<ext>, `model`, `response_format=json`, optional `language` for OpenAI-compatible)
+// and lets tests inject custom answers, delays, raw bodies, redirects, stalls or disconnects.
+// To add a service, register its path in ROUTES and add its checks below.
 import http from "node:http";
 import { PROXY_PORT, CONFIG } from "./env.mjs";
 
@@ -67,7 +63,7 @@ export async function startFakeTranscription() {
     if (!call.audioBytes) call.problems.push("no audio bytes");
     if (fake.gate) await fake.gate;
     const a = call.problems.length ? { status: 400, body: { error: `fake ${service}: ${call.problems.join("; ")}` } } : fake.answer ?? DEFAULT[service];
-    if (a.declared) { // declares a large body, sends a little of it and waits; records whether the client let go (re-check N2)
+    if (a.declared) { // declares a large body, sends 1 KiB and waits; records whether the client cancels unread
       res.writeHead(a.status, { "content-type": "application/json", "content-length": a.declared });
       res.on("close", () => { call.cancelled = !res.writableFinished; });
       return void res.write(Buffer.alloc(1024, 32));

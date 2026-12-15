@@ -1,29 +1,19 @@
-// Chunk 3: the tool route runs the MCP call; consent, connect start/callback, approve routes; /api/view carries consent + approval.
-// The one platform Worker. Routes by Host: APP_ORIGIN (shell pages, sign-in, APIs, rooms) vs CONTENT_ORIGIN (artifact files
-// only).
-// Security model: docs/ARCHITECTURE.md. Short version:
-//  - every request is authorised by a session cookie (__Host-session: owner or guest) or the agent's bearer token - never by
-//    the tailnet header; a link viewer has no identity, only the link token, and views only: its room socket is read-only
-//    (spec; R10);
-//  - the tailnet header (allowlisted Tailscale-User-Login, no Funnel marker) counts only at POST /api/signin/owner, which
-//    mints the owner session (Tailscale attaches the header to every request from the owner's devices, so honouring it anywhere
-//    else would let any page he opens act as him);
-//  - every browser write (non-GET, WebSocket) must come from APP_ORIGIN (the two hosts are the same site in production, so
-//    SameSite never protects anything here);
-//  - the content host never looks at identity; it serves files only for a valid content capability of the current version.
+// App host: sessions, agent bearer tokens and per-page link access (R10/R11).
+// Only POST /api/signin/owner trusts Tailscale-User-Login. It requires the app Origin.
+// Funnel traffic cannot use owner or agent credentials.
+// Check every WebSocket upgrade and every method except GET and HEAD. If present,
+// Origin must match APP_ORIGIN and Sec-Fetch-Site must be same-origin or none.
+// Content host: the public SDK and signed page files. Identity is ignored.
 import { UserError, b64u, rand, ownerName, type Manifest } from "./platform";
 import { mcp } from "./mcp";
 import { readJson, readBody } from "./body";
-import { MAX_DICTATION_BYTES } from "./dictation.js"; // the one clip limit, shared with the shell
-import { transcriber, dictationOn, audioType, type Transcriber } from "./transcribers"; // the configured transcription service (DECISIONS C10) // every body is read through them: size cap (pre-Funnel review B1)
+import { MAX_DICTATION_BYTES } from "./dictation.js";
+import { transcriber, dictationOn, audioType, type Transcriber } from "./transcribers";
 export { Platform } from "./platform";
 export { Room } from "./room.js";
 
 declare const __SHELL_JS__: string, __SHELL_CSS__: string, __SDK_JS__: string;
 
-// MCP_SERVERS: The owner's MCP server config (JSON, see tools.ts); TOKEN_KEY: AES key for stored OAuth tokens (from a secret file)
-// OWNER_NAME: the owner's display name (ownerName in platform.ts, default "Owner")
-// TRANSCRIBER (required) and the chosen service's settings: dictation (src/worker/transcribers.ts, DECISIONS C10)
 type Env = { APP_ORIGIN: string; CONTENT_ORIGIN: string; OWNER_LOGINS: string; OWNER_NAME?: string; AGENT_TOKEN: string; MCP_SERVERS: string; TOKEN_KEY: string;
   TRANSCRIBER: string; PLATFORM: any; ROOM: any; [setting: string]: any };
 export type Viewer =
@@ -33,39 +23,36 @@ export type Viewer =
   | { kind: "public"; id: null; name: null };
 
 const P = (env: Env) => env.PLATFORM.getByName("main");
-const COMMON = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" }; // on every response of both hosts
+const COMMON = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...COMMON, "content-type": "application/json", "cache-control": "no-store", ...headers } });
-// strict: browsers separate cookies with "; ". A looser \s* would read "<U+00A0>__Host-session" (a cookie any page on the shared
-// parent domain may set) as the session cookie (core review, F5's first fix)
+// Match "; " with at most one ASCII space so a parent-domain cookie like "<U+00A0>__Host-session"
+// cannot shadow __Host-session (R9).
 const cookieOf = (req: Request, name: string) =>
   new RegExp(`(?:^|; ?)${name.replace(/[$]/g, "\\$")}=([^;]+)`).exec(req.headers.get("cookie") ?? "")?.[1] ?? null;
 const setCookie = (name: string, value: string, maxAge: number) =>
-  `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`; // host-only (no Domain), __Host- prefix enforces it
+  `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`; // host-only (no Domain)
 
-// the tailnet owner: allowlisted login, and not Funnel traffic (tailscale serve deletes client-sent copies of both headers
-// and sets the marker on public requests; the marker check is defence in depth)
+// Tailscale Serve strips client-sent copies of both headers and adds the Funnel marker on public traffic.
 function tailnetOwner(req: Request, env: Env) {
   const login = req.headers.get("tailscale-user-login");
   const owners = env.OWNER_LOGINS.split(",").map((s) => s.trim()).filter(Boolean);
   return !!login && !req.headers.has("tailscale-funnel-request") && owners.includes(login);
 }
 const sha = async (s: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
-async function sameSecret(a: string, b: string) { // compare digests, not the secrets, so timing says nothing about b
+async function sameSecret(a: string, b: string) { // compare SHA-256 digests for fixed-length timing
   const [x, y] = [await sha(a), await sha(b)];
   return x.every((v, i) => v === y[i]);
 }
 
-// The one place that decides who is asking. Owner and agent exist only on tailnet traffic (spec: owner actions need the
-// tailnet): on Funnel traffic the agent token is refused and an owner session counts as not signed in, for every route,
-// room and read alike (review F2).
+// Single identity boundary: on Funnel traffic, agent tokens are refused and owner sessions count as
+// signed out (PUBLIC) so link tokens still work off-tailnet (R1).
 async function identify(req: Request, env: Env): Promise<Viewer> {
   const funnel = req.headers.has("tailscale-funnel-request");
   const auth = req.headers.get("authorization");
   if (auth !== null) {
     const m = /^Bearer (.+)$/.exec(auth);
     if (!m || !env.AGENT_TOKEN || !(await sameSecret(m[1], env.AGENT_TOKEN))) throw new UserError(401, "invalid bearer token");
-    // pi runs on the tailnet; the token is refused on public (Funnel) traffic, so a leaked token reads and writes nothing
     if (funnel) throw new UserError(403, "the agent token works only from the tailnet");
     return { kind: "agent", id: "agent", name: "pi" };
   }
@@ -79,8 +66,7 @@ async function identify(req: Request, env: Env): Promise<Viewer> {
 }
 const PUBLIC: Viewer = { kind: "public", id: null, name: null };
 
-// A browser always sends Origin on cross-origin writes and WebSocket handshakes. Missing Origin = a non-browser client
-// (curl, pi on a tailnet device), which cannot ride a browser's ambient identity.
+// Allow clients such as pi to omit Origin. Owner sign-in separately requires the app origin.
 function foreignOrigin(req: Request, env: Env) {
   const origin = req.headers.get("origin"), site = req.headers.get("sec-fetch-site");
   if (origin !== null && origin !== env.APP_ORIGIN) return `origin ${origin}`;
@@ -98,19 +84,16 @@ const APP_CSP = (env: Env) =>
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    // the transcription service must be configured: TRANSCRIBER names an entry of transcribers.ts whose settings check out; otherwise every
-    // route answers 500 with the problem, so the scripts' readiness wait (/api/me) fails and the stack does not come up (DECISIONS C10; the
-    // lead, 2026-12-11, option A: one gate in the Worker).
+    // Validate TRANSCRIBER on every request so misconfiguration fails readiness checks (/api/me -> 500).
     const t = transcriber(env);
     if ("problems" in t) return json({ error: `transcription is misconfigured: ${t.problems.join("; ")} (see README)` }, 500);
     try {
-      // Compare hosts, not origins: tailscale serve terminates TLS and proxies plain http to workerd (serve.go keeps Host and sets
-      // X-Forwarded-Proto), so req.url says http:// while the configured origins say https://.
+      // Compare hosts, not full origins: Tailscale Serve terminates TLS and proxies plain HTTP with Host preserved.
       if (url.host === new URL(env.CONTENT_ORIGIN).host) return await content(req, env, url);
       if (url.host === new URL(env.APP_ORIGIN).host) return await app(req, env, url, t);
       return new Response(`unknown host ${url.host}`, { status: 421, headers: COMMON });
     } catch (e: any) {
-      const status = UserError.statusOf(e); // local and RPC refusals, Codex 01a274f1 · 2026-12-14T17:27:03Z
+      const status = UserError.statusOf(e);
       if (status !== undefined) return json({ error: e.message }, status);
       console.log(`error ${req.method} ${url.pathname}: ${e?.stack ?? e}`);
       return json({ error: "internal error" }, 500);
@@ -119,8 +102,8 @@ export default {
 };
 
 // ---------------- content host: artifact files only ----------------
-// the one Sec-Fetch-Dest each document type may be fetched for: HTML only as the shell's frame, SVG only as an image (where it
-// runs no script; opened top-level an SVG runs scripts like a page: tests/review.spec.mjs F8). Every other type is inert text.
+// Document types are restricted to their safe fetch destination so top-level navigation cannot run
+// HTML or SVG scripts outside the sandbox and shell frame-src (R7).
 const DOCUMENT_DEST: Record<string, string> = { "text/html": "iframe", "image/svg+xml": "image" };
 async function content(req: Request, env: Env, url: URL) {
   const headers = { ...COMMON, "content-security-policy": CONTENT_CSP(env) };
@@ -131,8 +114,6 @@ async function content(req: Request, env: Env, url: URL) {
   if (!m) return new Response("not found", { status: 404, headers });
   const f = await P(env).readContent(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
   if (!f) return new Response("not found or link expired", { status: 404, headers });
-  // types that render as documents are served only for their one use: opened top-level (a forwarded link, "open frame in new
-  // tab") they would run without the sandbox and the shell's frame-src (review F8)
   const dest = DOCUMENT_DEST[f.contentType.split(";")[0]];
   if (dest && req.headers.get("sec-fetch-dest") !== dest) return new Response("Open this page through its viewer link.", { status: 403, headers });
   return new Response(f.body, { headers: { ...headers, "content-type": f.contentType, "cache-control": "private, max-age=3600" } });
@@ -155,13 +136,12 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
 
   const viewer = await identify(req, env);
   const platform = P(env);
-  const k = url.searchParams.get("k"); // link token (sharing "link")
-  // owner and agent exist only on tailnet traffic (identify), so this also keeps their actions off the public internet
+  const k = url.searchParams.get("k");
   const need = (...kinds: string[]) => { if (!kinds.includes(viewer.kind)) throw new UserError(403, `${kinds.join(" or ")} only`); };
   const body = () => readJson(req);
   let seg = path.split("/").slice(1).map(decodeURIComponent);
 
-  // ---- pages (all rendered by the shell bundle; the server only decides access and boot data) ----
+  // ---- shell pages (server checks access and injects JSON boot data) ----
   if (method === "GET" && !path.startsWith("/api/")) {
     if (path === "/") return page(env, { page: "home", viewer: pub(viewer) });
     if (path === "/signin") return page(env, { page: "signin", viewer: pub(viewer) });
@@ -169,10 +149,10 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
     if (seg[0] === "v" && seg[1]) {
       const acc = await platform.access(seg[1], viewer, k);
       if (!acc) return page(env, { page: "noaccess", viewer: pub(viewer), artifact: seg[1] }, 404);
-      return page(env, { // the shell fetches the version + content URL from /api/view (one code path for first load and swaps)
+      return page(env, { // shell fetches version and content URL from /api/view for both initial load and live swaps
         page: "viewer", viewer: pub(viewer), artifact: acc.name, sharing: acc.sharing, title: acc.manifest.title ?? acc.name,
         canComment: acc.comment, canWrite: acc.write, contentOrigin: env.CONTENT_ORIGIN,
-        dictation: dictationOn(env), // the shell shows the microphone only then (DECISIONS C10)
+        dictation: dictationOn(env),
       }, 200, visitorCookie(req, acc));
     }
     return page(env, { page: "notfound", viewer: pub(viewer) }, 404);
@@ -186,8 +166,7 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
   if (r === "GET /me") return json(pub(viewer));
 
 
-  // owner sign-in: the only place the tailnet header counts. Browser only (Origin must be the app), so a foreign page can
-  // neither mint nor use the owner session.
+  // Owner sign-in: the only route that honors Tailscale-User-Login; requires exact APP_ORIGIN (D6, D20).
   if (r === "POST /signin" && seg[1] === "owner") {
     if (req.headers.get("origin") !== env.APP_ORIGIN) throw new UserError(403, "owner sign-in needs the app origin");
     if (!tailnetOwner(req, env)) throw new UserError(403, `Owner sign-in works only from ${ownerName(env)}'s tailnet.`);
@@ -222,15 +201,14 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
     return json({ ok: true }, 200, { "set-cookie": setCookie("__Host-session", "", 0) });
   }
 
-  // pi's authoring MCP endpoint (src/worker/mcp.ts): agent bearer only, tailnet only
+  // pi authoring MCP endpoint: agent bearer on tailnet only
   if (seg[0] === "mcp" && seg.length === 1) { need("agent"); return mcp(req, env); }
 
   // artifacts
   if (seg[0] === "artifacts") {
     const name = seg[1], action = seg[2];
     if (method === "GET" && !name) return json(await platform.listFor(viewer));
-    // dictation (DECISIONS C10): the people who may comment and reply (owner, invited guests); link visitors never, even with link-write on,
-    // and not pi's agent token (it has no microphone; the lead, 2026-12-11): every clip bills the owner's key
+    // Dictation (C10): signed-in people who can comment only (never link visitors or agent tokens).
     if (method === "POST" && name && action === "dictate" && !seg[3]) {
       const may = async (v: Viewer) => {
         const acc = await platform.access(name, v, k);
@@ -240,36 +218,31 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
       };
       const refused = await may(viewer);
       if (refused) return refused;
-      // off: before the upload is read, so the answer is "off", not a size error (review astra L1)
+      // Check before reading the upload so disabled dictation returns 404 instead of 413.
       if (!dictationOn(env)) return json({ error: "dictation is off" }, 404);
-      // the clip's own type, as the browser recorded it (audio/webm;codecs=opus, audio/mp4, …), and only audio (review astra L3)
       const type = audioType(req.headers.get("content-type"));
       if (!type) return json({ error: "the clip must be audio (audio/webm, audio/mp4, …)" }, 415);
       const audio = await readBody(req, MAX_DICTATION_BYTES, type);
-      // asked again once the upload is in: a session or grant that ended while it came in no longer spends the key (review astra M2).
+      // Re-check access after upload completes so a revocation mid-upload cannot bill the provider.
       const stillRefused = await may(await identify(req, env));
       if (stillRefused) return stillRefused;
-      const { entry, settings } = dictation; // the configured entry, checked at the top of fetch()
+      const { entry, settings } = dictation;
       return json(await entry.transcribe({ audio, type, settings, signal: AbortSignal.timeout(90_000) }));
     }
-    need("owner", "agent"); // pi (agent) may read and publish; everything else below is the owner's
+    need("owner", "agent");
     if (method === "GET" && name && !action) {
       const d = await platform.details(name);
-      // the owner (an owner session, so on the tailnet) can copy the live link again without ending it; the agent never sees it
-      // (review F3, R2; lead's decision)
+      // Return the live link URL only to an owner session without rotating it; pi never sees it (R2).
       return json(viewer.kind === "owner" ? { ...d, link: linkUrl(env, name, await platform.link(name)) } : d);
     }
-    // (`!seg[3]`: …/versions/<v>/approve is the owner's, below)
     if (method === "POST" && action === "versions" && !seg[3]) { const b = await body(); return json(await platform.publish(name, b.manifest, b.files, viewer.id!)); }
     need("owner");
-    // the approval gate (chunk 3): The owner approves a waiting version, then guests get it
+    // the approval gate: owner approves a waiting version before guests see it (T6)
     if (method === "POST" && action === "versions" && seg[3] && seg[4] === "approve") return json(await platform.approve(name, Number(seg[3])));
-    // "link visitors may write to the room" (R11): owner-only like sharing (need above: an owner session, so on the tailnet)
     if (method === "POST" && action === "link-write") { const b = await body(); return json(await platform.setLinkWrite(name, b.on)); }
     if (method === "POST" && action === "rollback") { const b = await body(); return json(await platform.rollback(name, b.version)); }
     if (method === "POST" && action === "sharing") {
       const b = await body(), s = await platform.setSharing(name, b.mode);
-      // the share warning (T8) next to the live link (R2)
       return json({ sharing: s.sharing, warning: s.warning, link_write: s.link_write, ...(s.link_token ? { url: linkUrl(env, name, s.link_token) } : {}) });
     }
     if (method === "POST" && action === "invites") {
@@ -280,25 +253,22 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
     if (method === "GET" && action === "archive") return json(await env.ROOM.getByName("app:" + name).archived());
   }
 
-  // rooms: /api/rooms/<artifact>/app|comments (WebSocket). Comments: only the shell writes them (artifacts have no route to
-  // this origin: CSP connect-src 'none' on the content host, and the Origin check above).
+  // rooms: /api/rooms/<artifact>/app|comments (WebSocket)
   if (r === "GET /rooms" && seg[1] && (seg[2] === "app" || seg[2] === "comments")) {
     if (!isWs) return json({ error: "WebSocket expected" }, 426);
     const acc = await platform.access(seg[1], viewer, k);
     if (!acc || (seg[2] === "comments" && !acc.comment)) return json({ error: "no access" }, 404);
     const headers = new Headers(req.headers);
-    // who writes; a link visitor (acc.write false) gets no `from`, which makes its socket read-only in the room. A
-    // client-sent copy of the header is always dropped (R10)
+    // Strip any client-supplied x-room-from; omitting it makes the socket read-only (R10).
     headers.delete("x-room-from");
-    // personal or shared (DoD 6): no app-room writes for a version with viewer tools (`personal`, below). roomWrite: `write`, or a link visitor while the owner lets them write (R11); comments rooms keep asking `write` (access() above
-    // already refused visitors there: no `comment`)
+    // Personal versions (viewer tools) disable app-room writes for everyone (T16); comments require `write`.
     const writes = seg[2] === "app" ? acc.roomWrite && !personal(acc.manifest) : acc.write;
     if (writes) headers.set("x-room-from", acc.write ? viewer.id! : await visitorFrom(req));
-    headers.set("x-room-kind", seg[2]); // comments rooms check every message and gate what pi sees (comments.js)
+    headers.set("x-room-kind", seg[2]);
     return env.ROOM.getByName(`${seg[2]}:${acc.name}`).fetch(new Request(req.url, { headers }));
   }
 
-  // the current version of an artifact the viewer may see (the shell re-reads it on every room reconnect; a new version closes the room's sockets)
+  // Current version and content URL for this viewer (re-read by the shell on every room reconnect).
   if (r === "GET /view" && seg[1]) {
     const acc = await platform.access(seg[1], viewer, k);
     if (!acc) return json({ error: "no access" }, 404);
@@ -306,16 +276,14 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
     const vt = ((acc.manifest as Manifest).tools ?? []).filter((t) => t.binding === "viewer");
     return json({
       version: acc.version, src: `${env.CONTENT_ORIGIN}/c/${encodeURIComponent(cap)}/index.html`,
-      roomWrite: acc.roomWrite && !personal(acc.manifest), // the page's artifact.viewer.canWrite (R11): what the room will accept
-      // viewer tools need this viewer's yes for this version (asked by the shell before the first call)
+      roomWrite: acc.roomWrite && !personal(acc.manifest),
       consent: acc.write && vt.length ? { needed: !(await platform.hasConsent(viewer.id, acc.name, acc.version)), tools: vt.map((t) => ({ name: t.name, server: t.server })) } : null,
       ...(viewer.kind === "owner" ? { approval: await platform.approval(acc.name) } : {}),
-      // the invited guests' names, so comment authors show by name (only for viewers who may comment; ec-shell, 2026-12-07)
       ...(acc.comment ? { people: await platform.guestNames(acc.name) } : {}),
     });
   }
 
-  // consent to the viewer tools of the version this viewer sees (a "no" is never stored: the shell keeps it for the page)
+  // Viewer-tool consent for one version (declines are kept only in shell memory, T5).
   if (r === "POST /consent" && seg[1]) {
     if (viewer.kind !== "owner" && viewer.kind !== "guest") throw new UserError(401, "sign in first");
     const acc = await platform.access(seg[1], viewer, null);
@@ -325,14 +293,12 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
     return json(await platform.consent(viewer.id, acc.name, acc.version));
   }
 
-  // MCP connections (OAuth). Start: a POST from the shell (state changes never happen on a plain GET from a foreign page)...
+  // MCP OAuth flow: POST to start; top-level GET callback bound to the initiating subject (T4).
   if (r === "POST /connect" && seg[1] && seg[2] === "start") {
     if (viewer.kind !== "owner" && viewer.kind !== "guest") throw new UserError(401, "sign in first");
     const b = await body(), back = typeof b.return === "string" && b.return.startsWith("/") && !b.return.startsWith("//") ? b.return : "/";
     return json(await platform.connectStart(viewer.id, seg[1], back));
   }
-  // ...callback: the authorization server sends the browser here (a top-level GET, the one GET with an effect). It only finishes
-  // a flow this same signed-in viewer started (state is bound to the subject); a foreign page cannot complete it for them.
   if (r === "GET /connect" && seg[1] === "callback") {
     if (viewer.kind !== "owner" && viewer.kind !== "guest") throw new UserError(401, "sign in first");
     const state = url.searchParams.get("state"), code = url.searchParams.get("code");
@@ -341,25 +307,24 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
     return new Response(null, { status: 303, headers: { ...COMMON, location: returnTo, "cache-control": "no-store" } });
   }
 
-  // tool calls from the shell: access, manifest, binding, pinned args, consent here; the MCP call itself in Platform.callTool
+  // Tool calls from the shell: enforces access, manifest, binding, pinned args and consent before MCP.
   if (method === "POST" && seg[0] === "tools" && seg[1] && seg[2]) {
     const acc = await platform.access(seg[1], viewer, k);
     if (!acc) return json({ ok: false, error: "no access" }, 404);
     const tool = (acc.manifest as Manifest).tools?.find((t) => t.name === seg[2]);
-    if (!acc.write) return json({ ok: false, error: "view_only", message: "link visitors view only" }, 403); // R10
+    if (!acc.write) return json({ ok: false, error: "view_only", message: "link visitors view only" }, 403);
     if (!tool) {
       await platform.event("tool-denied", acc.name, viewer.id, { tool: seg[2], reason: "not in manifest" });
       return json({ ok: false, error: "not_declared", message: `tool "${seg[2]}" is not declared in this artifact's manifest` }, 403);
     }
     const args = await body();
     if (args === null || typeof args !== "object" || Array.isArray(args)) return json({ ok: false, error: "bad_args", message: "arguments must be a JSON object" }, 400);
-    if (tool.binding === "owner" && Object.keys(args ?? {}).length > 0) { // owner tools run their pinned args only
+    if (tool.binding === "owner" && Object.keys(args ?? {}).length > 0) {
       await platform.event("tool-denied", acc.name, viewer.id, { tool: tool.name, reason: "client args for an owner tool" });
       return json({ ok: false, error: "args_pinned", message: "owner tools take no arguments from the page" }, 403);
     }
     if (tool.binding === "viewer" && !(await platform.hasConsent(viewer.id, acc.name, acc.version)))
       return json({ ok: false, error: "consent_required", message: "the viewer has not agreed to this page's tools yet" }, 403);
-    // owner tools run on the owner's account with the pinned arguments; viewer tools on the signed-in viewer's own account
     const res = tool.binding === "owner"
       ? await platform.callTool(acc.name, tool, tool.args ?? {}, "owner", viewer.id!)
       : await platform.callTool(acc.name, tool, args, viewer.id, viewer.id);
@@ -372,16 +337,11 @@ async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcr
 }
 
 const pub = (v: Viewer) => ({ kind: v.kind, id: v.id, name: v.name });
-// personal or shared (DoD 6): a version that declares viewer tools shows each viewer their own data, so its app
-// room takes no writes from anyone (one viewer's data can never reach another through it). The version is the one this viewer
-// sees; a version change closes every app socket (Room.versionChanged), so this is decided again on reconnect.
+// Versions declaring viewer tools show personal data and keep the app room read-only (T16).
 const personal = (m: Manifest) => (m.tools ?? []).some((t) => t.binding === "viewer");
-// Link visitors who may write (R11): `from` = "v:" + a hash of their __Host-visitor
-// cookie (32 random bytes, set on the link page), one id per browser. A hash, because every viewer of the room sees `from`: the
-// cookie value itself would let anyone copy it and write as that visitor. No cookie (blocked, or not a browser): an id per
-// socket. Clearing cookies gives a new id, so one vote per phone is best effort (ARCHITECTURE residual 20).
+// Writable link visitors (R11): hash __Host-visitor into `v:<hash>` so other viewers who see `from`
+// cannot copy the cookie and impersonate them. Falls back to a per-socket random id without a cookie.
 const VISITOR_RE = /^[A-Za-z0-9_-]{43}$/, VISITOR_TTL = 400 * 86400;
-// the cookie goes only to a link visitor who may write now (switch on): with the switch off a visitor still gets no cookie (R10)
 const visitorCookie = (req: Request, acc: { write: boolean; roomWrite: boolean }): Record<string, string> =>
   !acc.write && acc.roomWrite && !VISITOR_RE.test(cookieOf(req, "__Host-visitor") ?? "")
     ? { "set-cookie": setCookie("__Host-visitor", rand(32), VISITOR_TTL) } : {};

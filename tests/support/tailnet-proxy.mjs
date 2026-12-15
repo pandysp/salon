@@ -1,10 +1,9 @@
-// 2026-12-14T17:26Z Codex 01a27488. TEST-ONLY stand-in for tailscale serve/Funnel in front of workerd. Never part of the production path (production: the
-// containers' tailscaled, see infra/). It copies what tailscale v1.104.7 ipn/ipnlocal/serve.go does:
-//  - terminates TLS (test cert, tests/support/tls.mjs), then proxies plain http to workerd, like tailscale serve
-//  - keeps Host, sets X-Forwarded-Host / -Proto / -For (addProxyForwardedHeaders)
-//  - deletes every client-sent Tailscale-User-* / Tailscale-Funnel-Request / Tailscale-Headers-Info (addTailscaleIdentityHeaders)
-//  - "tailnet" client (the test's owner browser, recognised by a per-run secret header that is removed here) ->
-//    Tailscale-User-Login: <owner login>; every other client is treated as Funnel traffic -> Tailscale-Funnel-Request: ?1
+// Test-only stand-in for Tailscale Serve/Funnel in front of workerd (never used in production).
+// Mirrors Tailscale v1.104.7 ipn/ipnlocal/serve.go:
+// - terminates TLS, strips the identity headers listed below and forwards plain HTTP
+// - sets X-Forwarded-Host, X-Forwarded-Proto and X-Forwarded-For from the incoming connection
+// - sets Tailscale-User-Login for requests carrying the per-run secret header (or arriving on tailnetPort),
+//   and Tailscale-Funnel-Request: ?1 for all other traffic
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -13,9 +12,8 @@ import { tls } from "./tls.mjs";
 const IDENTITY = ["tailscale-user-login", "tailscale-user-name", "tailscale-user-profile-pic", "tailscale-funnel-request", "tailscale-headers-info"];
 export const MARKER = "x-test-tailnet";
 
-//  - optional tailnetPort: a second listener where every client counts as a tailnet
-//    device and Host is rewritten to the main port, so a pi session or bridge (which cannot send the per-run marker) reaches
-//    the app host as it would from the tailnet. Tests only, like everything here.
+// The second listener lets pi and the bridge use the app host without sending the test marker.
+// Rewrite its Host port to the main listener before setting forwarded headers.
 export function startTailnetProxy({ port, upstreamPort, ownerLogin, secret, tailnetPort, log = () => {} }) {
   const rewrite = (req) => {
     const h = { ...req.headers };

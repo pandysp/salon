@@ -1,16 +1,19 @@
 # Working on Salon
 
-Salon is developed in this public repository. Everything committed here is public.
+Treat every commit as public.
 
 ## Never commit
-- Secrets: `infra/prod.env`, token keys, API keys (`.gitignore` covers the usual files).
-- Run outputs, evidence and reports: write them under `.run/` (ignored).
-- Personal or client details: real hostnames, tailnet names, home paths, account names, client names.
-- Agent session ids, internal review files and notes on how test reference values were obtained.
+
+- Secrets, including `infra/prod.env`, token keys and API keys. Check staged files.
+- Run output, evidence or reports. Use the ignored `.run/` directory.
+- Personal or client details, including real hostnames, tailnet names, home paths and account names.
+- Agent session IDs, internal reviews or notes on the origin of test reference values.
 
 ## Before you push
-- `npm test` on a fresh stack. Give each stack its own `CORE_STACK_NAME`, `CORE_PROXY_PORT` and
-  `CORE_UPSTREAM_PORT`; a stack uses the next ten ports. Remove the container, its `-workerd` volume
-  and its `artifacts-platform:<name>` image afterwards.
-- A new guard gets a negative control in `tests/negative-controls.sh` that makes its test fail.
-- Record decisions in `docs/DECISIONS.md` with the alternatives considered.
+
+- Run `npm test` on a [fresh stack](README.md#run-it). Set a unique `CORE_STACK_NAME`
+  and reserve ten ports starting at `CORE_PROXY_PORT`. Set `CORE_UPSTREAM_PORT` to `CORE_PROXY_PORT + 1`.
+  Afterwards remove the test container, its `-workerd` volume and its `artifacts-platform:<name>` image.
+- For each new guard, add a [negative control](tests/negative-controls.sh) that removes
+  the guard and makes its test fail.
+- Record [decisions](docs/DECISIONS.md) and the alternatives you considered.

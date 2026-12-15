@@ -1,11 +1,10 @@
-// DoD 5 (use case A: The owner's data for a guest) and DoD 6
-// (use case B: one page, each viewer's own data), plus the egress allowlist. The MCP servers are the test fixtures that global setup
-// starts from the stack's MCP config (tests/fixtures/mcp-studio = W2b's Studio stand-in, tests/fixtures/mcp-oauth = W2a's OAuth
-// server with users alice/bob).
+// DoD 5 (use case A: owner's data for a guest) and DoD 6 (use case B: one page, each viewer's own data),
+// plus egress allowlist, response cap, and request timeout. MCP servers are started by global setup from
+// the stack's MCP config (tests/fixtures/mcp-studio and tests/fixtures/mcp-oauth with users alice/bob).
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { grepData } from "./support/scan-store.mjs"; // Codex 01a274f1 · 2026-12-14T17:31:25Z
+import { grepData } from "./support/scan-store.mjs";
 import { test, expect } from "@playwright/test";
 import { APP, EVIDENCE, stackRestarts, MCP_SERVERS, uniq, publish, bundle, ownerApi, agentApi, ownerContext, inviteGuest, frame, note, openShare } from "./support/env.mjs";
 
@@ -28,12 +27,12 @@ async function connectItems(page, user, name) {
 test("DoD 5, use case A: a guest sees the owner's Studio data through pinned owner queries; a new owner query waits for the owner's approval", async ({ browser }) => {
   const r = {}, name = uniq("studio");
   r.v1 = await publish(name, "artifacts/studio-status", "v1");
-  expect(r.v1).toMatchObject({ version: 1, approved: false }); // first owner queries: The owner approves before guests see anything
+  expect(r.v1).toMatchObject({ version: 1, approved: false }); // first owner queries: owner approves before guests see anything
   const oc = await ownerContext(browser), owner = await oc.newPage();
   await owner.goto(`${APP}/v/${name}`);
   await expect(owner.getByTestId("approval")).toContainText("v1 waits for your approval. Guests see nothing yet.");
   await expect(owner.getByTestId("approval")).toContainText("studio/uptime (owner {})");
-  await openShare(owner); // shell restyle: panel collapsed by default (the approval lives in it)
+  await openShare(owner); // panel starts collapsed (holds the approval control)
   await owner.screenshot({ path: `${EVIDENCE}/dod5-owner-approval-v1.png` });
   await owner.getByTestId("approve").click();
   await expect(owner.getByTestId("approval")).toHaveCount(0);
@@ -78,7 +77,7 @@ test("DoD 5, use case A: a guest sees the owner's Studio data through pinned own
   expect(r.guestBeforeApproval.view.version).toBe(1);
   expect(r.guestBeforeApproval.list_scratch).toMatchObject({ status: 403, body: { error: "not_declared" } });
   const beforeApprove = (await events(name)).at(-1).id;
-  await openShare(owner); // shell restyle: panel collapsed by default
+  await openShare(owner); // panel starts collapsed
   await owner.getByTestId("approve").click();
   // the guest switches to v2 without a reload and now sees the new query
   await expect(g.page.getByTestId("artifact-version")).toHaveText("v2");
@@ -143,7 +142,7 @@ test("DoD 6, use case B: one page, each viewer's own data; consent first; declin
   await expect(A.getByTestId("status")).toContainText("loading your items");
   await alice.page.waitForTimeout(1000);
   expect(mcpLog("items").filter((e) => e.tool).length).toBe(callsBefore);
-  r.consentRequiredServerSide = await callFrom(alice.page, name, "list_my_items"); // the server enforces it too, not just the shell
+  r.consentRequiredServerSide = await callFrom(alice.page, name, "list_my_items"); // server enforces consent too, not only the shell
   expect(r.consentRequiredServerSide).toMatchObject({ status: 403, body: { error: "consent_required" } });
   await alice.page.screenshot({ path: `${EVIDENCE}/dod6-alice-consent.png` });
   await alice.page.getByTestId("consent-allow").click();
@@ -236,8 +235,8 @@ test("DoD 6, use case B: one page, each viewer's own data; consent first; declin
   for (const x of [alice, bob, carol]) await x.ctx.close();
 });
 
-// DoD 6 "personal or shared" (the owner). Writes are decided per socket at connect (the Worker's
-// x-room-from), so a version change must close open sockets; approve and rollback send the same version event as publish.
+// DoD 6 "personal or shared": room writes are decided per socket at connect (x-room-from),
+// so version changes (publish, approve, rollback) close open app-room sockets.
 test("DoD 6, personal or shared: a version that declares viewer tools takes no room writes, also on a socket opened before it", async ({ browser }) => {
   const name = uniq("personal");
   expect(await publish(name, "artifacts/shared-list", "v1")).toMatchObject({ version: 1, approved: true }); // shared: no tools
@@ -299,9 +298,8 @@ test("egress: the platform contacts only the origins of the owner's MCP config, 
   } finally { rogue.close(); offList.close(); }
 });
 
-// P2 (pre-Funnel review): review/big-mcp-response.mjs as a test. A configured server
-// answered with 500 MB of JSON while the owner connected, and Docker killed the container (OOM). Passes when the platform cuts
-// the answer at its cap and says so (502 naming the cap), stays up, and a Docker stack's container did not restart.
+// P2: an MCP server streaming a 500 MB response is cut at the 16 MiB cap (502 naming the cap)
+// without OOMing or restarting the stack.
 test("P2 response cap: a configured server's 500 MB answer is cut at 16 MiB (502), and the platform stays up", async () => {
   test.setTimeout(120_000);
   const rogueUrl = new URL(MCP_SERVERS.rogue.url), MB = 500, chunk = "A".repeat(1 << 20);
@@ -322,10 +320,8 @@ test("P2 response cap: a configured server's 500 MB answer is cut at 16 MiB (502
   } finally { rogue.closeAllConnections(); rogue.close(); }
 });
 
-// M1 (pre-Funnel review): review/hang-mcp.mjs as a test. A configured server accepted the
-// connection and never answered; the owner's connect hung (60 s+) and queued every later request for (owner, rogue) behind it.
-// Passes when gatewayFetch's 20 s deadline ends it as an upstream failure (502 in the OAuth step). Tool calls go through the same
-// fetch and catch (upstream_error), but that path is not tested here: rogue is an OAuth server without tokens (not_connected first).
+// M1: a hanging MCP server fails after gatewayFetch's 20 s per-request timeout (502) instead of
+// stalling its connection queue. Tool calls share gatewayFetch, though rogue is an OAuth server without tokens.
 test("M1 request timeout: a configured server that never answers fails after 20 s per request (502), not never", async () => {
   test.setTimeout(90_000);
   const rogueUrl = new URL(MCP_SERVERS.rogue.url), hits = [];
@@ -336,8 +332,7 @@ test("M1 request timeout: a configured server that never answers fails after 20 
     note("M1-request-timeout.json", r);
     expect(hits.length, "control: the request reached the hanging server").toBeGreaterThan(0);
     expect(r.connect).toEqual({ status: 502, body: { error: 'MCP server "rogue": The operation was aborted due to timeout' } });
-    // the deadline is per request: the SDK takes a failed protected-resource lookup as "none" and asks the authorization-server
-    // metadata next, so a connect to a hung server takes 2 x 20 s (seen: 40,020 ms for these two hits)
+    // per-request timeout: SDK falls back from protected-resource to authorization-server metadata (2 x 20 s total)
     expect(r.ms).toBeGreaterThanOrEqual(hits.length * 19_000);
     expect(r.ms).toBeLessThan(hits.length * 20_000 + 10_000);
   } finally { rogue.closeAllConnections(); rogue.close(); }

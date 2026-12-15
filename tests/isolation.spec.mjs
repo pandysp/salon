@@ -1,8 +1,7 @@
 // DoD 3: isolation.
-// The adversarial artifact (tests/fixtures/evil) runs as an invited guest and tries everything it must not be able to do;
-// the owner watches the same rooms. W3c's C1 attack (a stashed per-request viewer capability in artifact server code) has
-// nothing to run against in v1: there is no artifact server code. Its C3 half (artifact JS calling platform endpoints as the
-// viewer) is tested here.
+// The adversarial artifact (tests/fixtures/evil) runs as an invited guest and tries to escape
+// the sandbox or call platform endpoints as the viewer; the owner watches the same rooms.
+// v1 has no artifact server code, so only client-side artifact JS attacks apply.
 import https from "node:https";
 import { tls } from "./support/tls.mjs";
 import { test, expect } from "@playwright/test";
@@ -16,8 +15,8 @@ test("DoD 3: the adversarial artifact cannot escape; nothing reaches the canary;
   await new Promise((r) => leakServer.listen(CANARY_PORT, "127.0.0.1", r));
   try {
     const name = uniq("evil");
-    // (chunk 3: the fixture's owner query makes v1 wait for the owner's approval before a guest sees it. Its viewer
-    // tool and the consent clicks are gone: DoD 6 would make the room read-only, and check 6 needs it)
+    // The fixture declares an owner query, so v1 requires owner approval before guests see it.
+    // It declares no viewer tool so the room stays writable for check 6.
     const evil = await bundle("tests/fixtures/evil");
     evil.files["evil.js"] = evil.files["evil.js"].replace("__CANARY_PORT__", String(CANARY_PORT));
     expect((await ownerApi(`/api/artifacts/${name}/versions`, evil)).body).toMatchObject({ version: 1, approved: false });
@@ -74,15 +73,15 @@ test("DoD 3: the adversarial artifact cannot escape; nothing reaches the canary;
     }, name);
     expect(comments).toEqual([]);
     await expect(owner.getByTestId("comment")).toHaveCount(0);
-    // the guest's shell still writes comments normally (control: the room works, the artifact just cannot reach it)
-    await openComments(g.page); // shell restyle: panel collapsed by default
+    // the guest's shell still writes comments normally (control: the room works, the artifact cannot reach it)
+    await openComments(g.page); // panel starts collapsed
     await g.page.getByTestId("comment-input").fill("a real comment from the shell");
     await g.page.getByTestId("comment-send").click();
     await expect(owner.getByTestId("comment")).toHaveText(["a real comment from the shell"]);
     await expect(owner.getByTestId("thread-author")).toHaveText(["Mallory"]); // author by name, above the words
 
     // the content host's headers
-    const asFrame = { headers: { "sec-fetch-dest": "iframe" } }; // as the shell's frame loads it (review F8: otherwise a 403)
+    const asFrame = { headers: { "sec-fetch-dest": "iframe" } }; // match the shell's iframe fetch (otherwise 403)
     const res = await fetch(await g.page.locator('[data-testid="artifact-frame"]').getAttribute("src"), asFrame);
     expect(res.status).toBe(200);
     const csp = res.headers.get("content-security-policy");
@@ -93,7 +92,7 @@ test("DoD 3: the adversarial artifact cannot escape; nothing reaches the canary;
     for (const u of [await g.page.locator('[data-testid="artifact-frame"]').getAttribute("src"), `${CONTENT}/_sdk/artifact-sdk.js`, `${CONTENT}/nope`, `${APP}/v/${name}`, `${APP}/api/me`, `${APP}/api/nope`])
       rp[u.replace(/\/c\/[^/]+/, "/c/<cap>")] = (await fetch(u, asFrame)).headers.get("referrer-policy");
     expect(Object.values(rp).every((v) => v === "no-referrer"), JSON.stringify(rp)).toBe(true);
-    // defence in depth for C3: even if CSP were bypassed, a write from the content origin with the viewer's cookie is refused
+    // defence in depth: even if CSP were bypassed, a write from the content origin with the viewer's cookie is refused
     const sid = (await g.ctx.cookies(APP)).find((c) => c.name === "__Host-session").value;
     const c3 = await fetch(`${APP}/api/tools/${name}/owner_query`, { method: "POST", headers: { origin: CONTENT, cookie: `__Host-session=${sid}`, "content-type": "application/json" }, body: "{}" });
     expect(c3.status).toBe(403);

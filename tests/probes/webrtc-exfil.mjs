@@ -1,4 +1,4 @@
-// Throwaway: UDP listener + browser run of .run/rtc.
+// WebRTC exfiltration probe: runs a UDP TURN stub on :8343 and loads tests/probes/rtc (or argv[2]).
 import dgram from "node:dgram";
 import { chromium } from "@playwright/test";
 import { tls } from "../support/tls.mjs";

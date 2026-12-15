@@ -1,5 +1,5 @@
 {
- "_written": "2026-12-07T22:05+01:00, chunk 3: re-anchoring cases for text ranges and regions. Each case: a page before (where the comment is made) and a page after (a republish). range: the text [start, end) of `in` is selected and the host asks for it; region: a real mouse drag from `from` to `to` (element fractions). expected.json records the expected anchor on `before`, and on `after` which element it re-found (data-v) and, for ranges, the span result. Pages are <body> contents; `style` is added to base_style. wording updated 2026-12-11.",
+ "_written": "Each case supplies body markup before and after a publish. Optional style extends base_style. Ranges use [start, end) offsets within the target. Region endpoints are fractions of the element box.",
  "base_style": "body{margin:0;font:16px/20px Arial,sans-serif} main{padding:16px;width:760px} p{margin:6px 0} .box{padding:12px;background:#eee} .card{padding:8px;margin:4px;background:#fff}",
  "cases": [
   {

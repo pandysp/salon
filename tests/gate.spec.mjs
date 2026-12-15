@@ -1,10 +1,10 @@
-// The comments room and pi's gate across edits, deletes and
-// deploys: review 3 findings H1 (a guest's edit clears the forward), H3 (the bridge refuses an item shape it does not read), M5 (ids
-// unique across the whole log), M6 (a new connection gets nothing of a deleted thread) and L2 (one latest change per target).
-// DECISIONS X4-X8; controls in tests/negative-controls.sh.
+// Comments room and pi gate across edits, deletes, and deploys (DECISIONS X4-X12;
+// controls in tests/negative-controls.sh): guest edits clear forwards (H1), the bridge
+// refuses unknown item shapes (H3), IDs stay unique across the whole log (M5), deleted threads
+// are omitted from fresh histories (M6), and offline edits collapse to one change per target (L2).
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { agentItems as legacyAgentItems } from "./fixtures/legacy-bridge/comments.js";
 import { test, expect } from "@playwright/test";
 import { rawSend, roomHistory, forwardOf } from "./support/comments-room.mjs";
 import { APP, ROOT, uniq, publish, ownerApi, ownerContext, inviteGuest, frame, openComments, note } from "./support/env.mjs";
@@ -118,8 +118,8 @@ test("M5 and M6: a deleted thread's id stays used; a new connection gets nothing
   await oc.close();
 });
 
-// ---- H3: the worker and the bridge deploy separately (review 3 H3, DECISIONS X5) ----
-// The bridge is fed frames through a stand-in WebSocket; main's (11c777f) frames come from main's gate.
+// ---- H3: worker and bridge deploy separately (DECISIONS X5) ----
+// The same log must fail with the legacy gate and replay with the current one.
 class FakeSocket { static last = null; constructor(url) { FakeSocket.last = this; this.url = url; } close() {} send() {} }
 const frameTo = (msg) => FakeSocket.last.onmessage({ data: JSON.stringify(msg) });
 
@@ -128,9 +128,8 @@ test("H3: the bridge refuses main's item shape loudly (an error in the session, 
   try {
     const stateFile = path.join(ROOT, "test-results", `${uniq("h3")}.state.json`), cursor = () => fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : {};
     const pi = await startBridge({ entries: [{ type: "custom", id: "0", customType: "artifact-follow", data: { name: "demo" } }], stateFile });
-    const mainGate = await import("data:text/javascript;base64," + Buffer.from(execFileSync("git", ["show", "11c777f:src/worker/comments.js"], { cwd: ROOT })).toString("base64"));
     const log = [{ type: "comment", id: "c1", text: "make it red", from: "owner" }, { type: "reply", comment: "c1", text: "an owner reply", from: "owner" }].map((m, i) => ({ ts: 0, ...m, seq: i + 1 }));
-    const fromMain = { type: "history", messages: mainGate.agentItems(log) };
+    const fromMain = { type: "history", messages: legacyAgentItems(log) };
     frameTo(fromMain); frameTo(fromMain);
     expect(pi.messages).toEqual([]);
     expect(pi.notices).toEqual([{ kind: "error", text: expect.stringMatching(/artifacts: demo: the platform sent comments in a shape this artifact-bridge does not read[\s\S]*Nothing was delivered or marked as delivered: reload this pi session/) }]);
@@ -144,8 +143,7 @@ test("H3: the bridge refuses main's item shape loudly (an error in the session, 
   } finally { globalThis.WebSocket = realSocket; }
 });
 
-// ---- review 4: H1 a forward approves only what the owner saw; M3 a deletion reaches pi for every
-// thread pi had; M4 the bridge refuses change kinds it does not know. DECISIONS X9-X11 ----
+// ---- Forward seen-version check, deletion notices for pi, and strict change-kind validation (DECISIONS X9-X11) ----
 
 test("review 4 H1: a guest edit stored before the owner's forward arrives is not approved: the forward is refused visibly, pi gets nothing", async ({ browser }) => {
   const name = uniq("r4-h1"), r = {};
@@ -155,7 +153,7 @@ test("review 4 H1: a guest edit stored before the owner's forward arrives is not
   expect(await pi.follow(name)).toBe(`following ${name}`);
   const mcp = await mcpClient();
   const oc = await ownerContext(browser), owner = await oc.newPage();
-  // the owner's view can lag: frames from the room to his page are held while `hold` is on (the room is the real one)
+  // hold incoming room frames while `hold` is true so the owner's view lags behind the real room
   const c = { hold: false, held: [] };
   await owner.routeWebSocket(/\/api\/rooms\/[^/]+\/comments/, (ws) => {
     const server = ws.connectToServer();
@@ -170,7 +168,7 @@ test("review 4 H1: a guest edit stored before the owner's forward arrives is not
   const row = thread(owner, "g1");
   stored(await rawSend(G, name, { type: "comment", id: "g1", text: "make it red" }));
   await expect(row.getByTestId("comment")).toContainText("make it red");
-  // the guest edits while the owner still sees "make it red"; then the owner presses Forward on what he sees
+  // guest edits while the owner still sees "make it red"; owner clicks Forward on stale text
   c.hold = true;
   stored(await rawSend(G, name, { type: "edit", comment: "g1", text: "make it green" }));
   await row.getByTestId("comment-forward").click();
@@ -184,7 +182,7 @@ test("review 4 H1: a guest edit stored before the owner's forward arrives is not
   expect(pi.messages.map((m) => m.text).join("\n")).not.toMatch(/make it (red|green)/);
   expect((await mcp.tool("get_comments", { name, status: "all" })).map((t) => t.id)).toEqual(["s1"]);
   expect((await roomHistory(owner, name)).filter((m) => m.type === "forward")).toEqual([]);
-  // the owner reviews again (his page now shows the edit) and forwards: pi gets what he saw
+  // owner sees the edit and forwards again: pi gets the reviewed text
   await expect(row.getByTestId("comment")).toContainText("make it green");
   await row.getByTestId("comment-forward").click();
   await expect.poll(() => pi.messages.at(-1).text).toMatch(/=== BEGIN ARTIFACT COMMENT ([0-9a-f]{16}) ===\n> make it green\n/);
@@ -242,7 +240,7 @@ test("review 4 M4: the bridge refuses a change kind it does not know (an error, 
   } finally { globalThis.WebSocket = realSocket; }
 });
 
-// ---- review 5: findings 1-3. DECISIONS X12 ----
+// ---- Offline delete after re-forward, lost forward after reply, and strict deleted-flag validation (DECISIONS X12) ----
 
 test("review 5 finding 1: a thread pi got, re-forwarded and deleted while pi was offline, still gets one stop notice", async ({ browser }) => {
   const name = uniq("r5-f1"), stateFile = path.join(ROOT, "test-results", `${name}.state.json`);

@@ -15,7 +15,7 @@ test("DoD 8: rollback restores v1's code and the room at v1's seq; later message
   await expect(F.getByTestId("item-title")).toHaveText(["A", "B"]);
 
   const v2 = await publish(name, "artifacts/shared-list", "code v2"); // records room_seq = 2
-  expect(v2).toEqual({ version: 2, room_seq: 2, approved: true }); // (chunk 3: no tools -> approved at publish)
+  expect(v2).toEqual({ version: 2, room_seq: 2, approved: true }); // no tools -> approved at publish
   await expect(F.getByTestId("app-version")).toHaveText("code v2");
   await add("C");
   await F.getByTestId("item-toggle").first().press("Space"); // A done, after v2
@@ -35,7 +35,7 @@ test("DoD 8: rollback restores v1's code and the room at v1's seq; later message
   ]);
   const details = (await ownerApi(`/api/artifacts/${name}`)).body;
   expect(details.versions.map((v) => [v.version, v.room_seq, v.restored_from])).toEqual([[1, 0, null], [2, 2, null], [3, 0, 1]]);
-  expect(details.versions.every((v) => typeof v.approved_at === "number")).toBe(true); // seam for chunk 3 (owner-query approval)
+  expect(details.versions.every((v) => typeof v.approved_at === "number")).toBe(true); // owner-query approval timestamp
   await p.screenshot({ path: `${EVIDENCE}/dod8-after-rollback-to-v1.png` });
 
   // rolling forward to v2 undoes part of that: v2's code and the room at seq 2 (A, B come back from the archive; C and the

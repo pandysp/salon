@@ -2,7 +2,7 @@ node_modules/
 app/worker.js
 app/.dev.vars
 app/.celld/
-# 2026-12-14T17:26Z Codex 01a27488. Keep both stores and any default CLI state private.
+# Keep both stores and any default CLI state private.
 app/.workerd/
 app/local.capnp
 app/.cloudflare/

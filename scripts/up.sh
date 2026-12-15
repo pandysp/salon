@@ -1,5 +1,5 @@
 #!/bin/bash
-# 2026-12-14T17:29Z Codex 01a27488. scripts/up.sh [local|prod]. Preserve both ingress identities and any existing Serve paths.
+# Preserve both Tailscale identities and existing Serve paths.
 source "$(dirname "$0")/stack.sh"
 fail() { echo "[$APP] $1" >&2; exit 1; }
 volumes=$(docker volume ls --format '{{.Name}}')
@@ -22,7 +22,7 @@ if [ "$policy" != fresh ]; then
     if ! has_volume "$APP-ts" || ! has_volume "$CONTENT-ts"; then fail "missing Tailscale identity volume. Restore it first."; fi
   fi
 fi
-# Codex · 2026-12-14T18:09Z. A replacement key would strand existing encrypted connections.
+# A replacement key would strand existing encrypted connections.
 if [ "$MODE" = local ] && [ "$policy" = fresh ]; then ensure_token_key; fi
 [ -s "$TOKEN_KEY_FILE" ] && [ -s "$MCP_CONFIG" ] || fail "missing token key or MCP config"
 sh scripts/worker-env.sh "$ENV_FILE" "$MCP_CONFIG" "$TOKEN_KEY_FILE" /dev/null
@@ -31,7 +31,7 @@ template=".run/$APP-runtime.capnp"
 gateway=$(node scripts/workerd-config.mjs "$MODE" "$ENV_FILE" "$MCP_CONFIG" "$template")
 npm run -s build >/dev/null
 docker build -q -f infra/Dockerfile -t "$IMAGE" . >/dev/null
-# Codex · 2026-12-14T17:58Z. A transfer is stale if the old writer returned before this start.
+# A transfer is stale if the old writer returned before this start.
 if [ "$policy" != fresh ]; then
   mounts=(--mount "type=volume,src=$DATA_VOLUME,dst=/app/.workerd,readonly")
   legacy=

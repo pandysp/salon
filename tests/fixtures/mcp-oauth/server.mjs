@@ -1,11 +1,8 @@
-// A local MCP server (Streamable HTTP) with its own tiny OAuth authorization server; users alice/bob.
-// Changed: base URL, port and token lifetime from the environment; issued tokens carry a recognisable prefix
-// (KNOWNTOKEN-<kind>-<user>-…) so the tests can grep the platform's data volume for them; test hook GET /admin/issued lists them;
-// only the read-only list_my_items tool and no revoke hook (the tests use neither add_item nor revocation).
+// Local OAuth-protected MCP fixture (Streamable HTTP) with users alice and bob.
+// Issued tokens carry a `KNOWNTOKEN-<kind>-<user>-…` prefix and are listed at GET /admin/issued so
+// tests can verify no plaintext tokens appear in the platform store.
 // Usage: MCP_BASE=http://oauth-mcp.localtest.me:8362 [ACCESS_TTL_S=3600] [MCP_LOG=file] node server.mjs
-// The base is a name that resolves to this machine for the browser (public DNS: *.localtest.me -> 127.0.0.1) and for the
-// platform container (docker --add-host <name>:host-gateway); the issuer is plain http, so the SDK needs
-// MCP_DANGEROUSLY_ALLOW_INSECURE_ISSUER_URL=1 (test only).
+// Plain HTTP issuer requires MCP_DANGEROUSLY_ALLOW_INSECURE_ISSUER_URL=1 (tests only).
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";

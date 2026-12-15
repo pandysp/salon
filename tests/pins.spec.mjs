@@ -1,6 +1,5 @@
-// Comment pins: the owner switches comment mode on, clicks an
-// element inside the sandboxed frame, and the pinned composer's comment (with the element's anchor; 2026-12-07) lands in the comments
-// room; a link visitor (no comment right) gets no comment mode.
+// Comment pins: the owner enables comment mode, clicks an element inside the sandboxed frame,
+// and posts an anchored comment to the comments room; a link visitor has no comment mode.
 import { test, expect } from "@playwright/test";
 import { roomHistory } from "./support/comments-room.mjs";
 import path from "node:path";
@@ -29,17 +28,16 @@ test("comment pins: owner picks an element in the frame, the anchored comment la
   await O.getByTestId("heading").click();
   const pin = owner.getByTestId("comment-pin");
   await expect(pin).toBeVisible();
-  await expect(pin.getByTestId("comment-pin-location")).toBeVisible(); // the anchor's label, Claude-style; its exact text is the anchor vectors' job
-  await expect(pin.getByTestId("comment-pin-agent")).toBeChecked(); // default on: The owner's comments reach pi unless he unticks it (test below)
-  // pinned at the element: just below the heading, inside the frame's area
+  await expect(pin.getByTestId("comment-pin-location")).toBeVisible(); // anchor label; exact text is covered by the anchor vector tests
+  await expect(pin.getByTestId("comment-pin-agent")).toBeChecked(); // checked by default: owner comments reach pi unless unchecked (tested below)
+  // pinned below the heading, inside the frame's area
   const [h, p] = [await O.getByTestId("heading").boundingBox(), await pin.boundingBox()];
   expect(Math.abs(p.y - (h.y + h.height + 6))).toBeLessThan(4);
   expect(Math.abs(p.x - h.x)).toBeLessThan(4);
-  // the controls as in Claude: a round send arrow, no Cancel (Escape closes it, tests/pins.spec "remembers")
+  // round send arrow, no Cancel button (Escape closes it; tested below)
   await expect(pin.getByRole("button", { name: "Comment" })).toHaveClass(/send/);
   await expect(pin.getByRole("button", { name: "Cancel" })).toHaveCount(0);
-  // composer details like Claude's (2026-12-08): while its field has focus the card has a thin blue frame; the send arrow is plain (no
-  // filled circle) and grey while the field is empty (dark once there is text is inferred, not pinned)
+  // composer focus styling: thin blue frame while focused; plain send arrow, grey while empty
   const css = (loc, ...props) => loc.evaluate((el, ps) => ps.map((p) => getComputedStyle(el)[p]), props);
   const send = pin.getByTestId("comment-pin-send");
   await expect(pin.getByTestId("comment-pin-input")).toBeFocused();
@@ -49,7 +47,7 @@ test("comment pins: owner picks an element in the frame, the anchored comment la
   await pin.getByTestId("comment-pin-input").evaluate((t) => t.blur());
   expect(await css(pin, "borderTopColor")).toStrictEqual(["rgb(231, 228, 221)"]); // no focus inside: the usual line
   await pin.getByTestId("comment-pin-input").focus();
-  // the focused field has no border and no focus ring, like Claude's (an orange ring read like an error; lead, 2026-12-08)
+  // focused textarea has no border or outline (avoiding a browser ring inside the framed card)
   await expect(pin.getByTestId("comment-pin-input")).toBeFocused();
   expect(await pin.getByTestId("comment-pin-input").evaluate((t) => { const c = getComputedStyle(t); return [c.outlineStyle, c.borderTopWidth, c.borderBottomWidth]; })).toStrictEqual(["none", "0px", "0px"]);
   await owner.screenshot({ path: `${EVIDENCE}/comment-pins-composer.png` });
@@ -73,7 +71,7 @@ test("comment pins: owner picks an element in the frame, the anchored comment la
   await O.getByTestId("heading").click();
   await expect(owner.getByTestId("comment-pin")).toHaveCount(0);
 
-  // the thread menu's Edit field looks like the composer's (as in Claude, 2026-12-08): a plain field, the thin blue frame while focused
+  // thread menu's Edit field matches the composer: plain textarea inside a blue-framed box while focused
   await owner.locator('[data-testid="thread"]').last().getByTestId("thread-card-menu").click();
   await owner.locator('[data-testid="thread"]').last().getByTestId("thread-menu-edit").click();
   const editField = owner.locator('[data-testid="thread"]').last().getByTestId("thread-edit-input");
@@ -93,8 +91,8 @@ test("comment pins: owner picks an element in the frame, the anchored comment la
   await Promise.all([oc.close(), vc.close()]);
 });
 
-// "Send to agent": the owner unticks the pin's box, the comment
-// stays out of pi's view (bridge push and get_comments) and can be forwarded later; a ticked one reaches pi as before.
+// "Send to agent": unchecking the pin box keeps an owner comment out of pi's view
+// (bridge push and get_comments) until forwarded; a checked one reaches pi right away.
 test("pin agent toggle: an unticked owner comment does not reach pi until forwarded; a ticked one does", async ({ browser }) => {
   const name = uniq("pinagent");
   await publish(name, "tests/fixtures/hello", "pin agent v1");
@@ -110,7 +108,7 @@ test("pin agent toggle: an unticked owner comment does not reach pi until forwar
     await owner.getByTestId("comment-mode").click();
     await O.getByTestId("heading").click();
     const pin = owner.getByTestId("comment-pin");
-    // the box starts with the owner's last choice (first use: checked; chunk 3)
+    // starts from the owner's last choice (checked on first use)
     if (agent) await pin.getByTestId("comment-pin-agent").check(); else await pin.getByTestId("comment-pin-agent").uncheck();
     await pin.getByTestId("comment-pin-input").fill(text);
     if (!agent) await owner.screenshot({ path: `${EVIDENCE}/pin-agent-unticked.png` });
@@ -123,7 +121,7 @@ test("pin agent toggle: an unticked owner comment does not reach pi until forwar
   await expect(held).toHaveAttribute("data-for-pi", "false");
   await expect(held.getByTestId("comment-forward")).toBeVisible();
   const stored = (await roomHistory(owner, name)).filter((m) => m.type === "comment");
-  expect(stored).toMatchObject([{ from: "owner", forPi: false, text: "HELD: just a note to self", anchor: { sig: { tag: "h1" } } }]); // no quote since anchors (ec-impl)
+  expect(stored).toMatchObject([{ from: "owner", forPi: false, text: "HELD: just a note to self", anchor: { sig: { tag: "h1" } } }]);
   await owner.waitForTimeout(1000);
   expect(pi.messages.length).toBe(0);
   expect(await mcp.tool("get_comments", { name })).toEqual([]);
@@ -133,7 +131,7 @@ test("pin agent toggle: an unticked owner comment does not reach pi until forwar
   await owner.getByTestId("comment-send").click();
   await expect(owner.locator('[data-testid="thread"]', { hasText: "PANEL: also just for me" })).toHaveAttribute("data-for-pi", "false");
 
-  // ticked: reaches pi as today
+  // checked: reaches pi immediately
   const sent = await pinComment("SENT: make it blue", true);
   await expect(sent).toHaveAttribute("data-for-pi", "true");
   await expect.poll(() => pi.messages.length, { timeout: 5000 }).toBe(1);
@@ -152,8 +150,8 @@ test("pin agent toggle: an unticked owner comment does not reach pi until forwar
   await Promise.all([mcp.close(), oc.close()]);
 });
 
-// "Send to agent" on new comments remembers the owner's last choice in this browser (observed in Claude: after one comment sent unchecked,
-// new composers start unchecked; lead's brief, chunk 3). First use: checked. Reply boxes keep their rule.
+// "Send to agent" remembers the owner's last choice per browser (checked on first use).
+// Reply boxes keep their own rule (checked only in threads pi already has).
 test("Send to agent remembers the last choice: first use checked, then the last sent choice, also after a reload; reply boxes keep their rule", async ({ browser }) => {
   const name = uniq("agentpref");
   await publish(name, "tests/fixtures/hello", "agent pref v1");

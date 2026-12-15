@@ -1,4 +1,4 @@
-// Codex · 2026-12-14T17:31Z. Run only through scripts/migrate.sh in a networkless, disposable container.
+// Run only through scripts/migrate.sh in a networkless, disposable container.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, readdirSync, writeFileSync } from "node:fs";

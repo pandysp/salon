@@ -1,13 +1,12 @@
-// moved here from tests/anchors.spec.mjs so the range and region tests
-// (tests/anchors-ranges.spec.mjs) share it.
+// Shared helper for tests/anchors.spec.mjs and tests/anchors-ranges.spec.mjs.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-// The SDK (src/sdk/artifact-sdk.js with anchor.js, loaded as modules; the shipped bundle is covered by pins.spec) on a top-level
-// page that plays the shell: it hands the SDK a port, records every message the SDK sends (window.fromSdk) and can send to it
-// (window.toSdk).
+// Loads src/sdk/artifact-sdk.js and anchor.js as modules (the bundled SDK is covered by pins.spec.mjs)
+// on a top-level mock shell page: passes a MessagePort, records SDK messages in window.fromSdk,
+// and exposes window.toSdk to send host messages.
 export async function openSdk(page, html) {
   await page.route("http://anchors.test/**", (route) => {
     const p = new URL(route.request().url()).pathname;

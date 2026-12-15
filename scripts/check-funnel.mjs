@@ -1,4 +1,4 @@
-// Codex · 2026-12-14T17:58Z. Verify the configured host and root route without reapplying Funnel or disturbing other paths.
+// Verify the configured host and root route without reapplying Funnel or disturbing other paths.
 import { readFileSync } from "node:fs";
 
 const [file, target] = process.argv.slice(2);

@@ -1,5 +1,5 @@
-// worker.js is built by `npm run build` (scripts/build.mjs).
-// 2026-12-14T17:28Z Codex 01a27488. Bindings come from workerd --env-file. Transcription requires redirect: "error".
+// npm run build produces worker.js. Bindings come from workerd --env-file.
+// Dictation relies on fetch_redirect_error to keep uploads on the configured service.
 {
   "name": "artifacts-platform",
   "main": "worker.js",

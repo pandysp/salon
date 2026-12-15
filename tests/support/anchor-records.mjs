@@ -1,6 +1,6 @@
-// as test helpers (no anchor logic; wording updated); taken over. In-page helpers for tests/anchors.spec.mjs: what to
-// record about a fixture page (tests/fixtures/anchors/*.html, cases in its #anchor-cases JSON). Each function is passed to
-// page.evaluate, so it must not use anything outside its own body.
+// In-page helpers for tests/anchors.spec.mjs: records anchor data from fixture pages
+// (tests/fixtures/anchors/*.html, cases in #anchor-cases). Each function runs inside
+// page.evaluate, so it must be self-contained.
 
 // path, sig, role word, accessible name and label of every element; fingerprint distance and match of the named pairs.
 export function elementRecords(apiName) {

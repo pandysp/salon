@@ -3,6 +3,6 @@
 !app/wrangler.jsonc
 !app/worker.js
 !infra/entrypoint.sh
-# 2026-12-14T17:27Z Codex 01a27488. Explicit allowlist, never copy stores, config or credentials.
+# Explicit allowlist, never copy stores, config or credentials.
 !scripts/check-store.sh
 !scripts/worker-env.sh

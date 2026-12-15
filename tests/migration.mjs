@@ -1,5 +1,5 @@
-// Codex · 2026-12-14T17:46:00Z. Run node tests/migration.mjs after scripts/migrate.sh prepare OLD_IMAGE NEW_IMAGE.
-// Only the freshly created, networkless test containers run this independent fixture Worker.
+// Offline migration rehearsal: run `node tests/migration.mjs` after `scripts/migrate.sh prepare OLD_IMAGE NEW_IMAGE`.
+// Executes this fixture Worker inside disposable, networkless containers only.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";

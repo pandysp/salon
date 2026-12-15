@@ -1,7 +1,6 @@
 <!doctype html>
-<!-- A forged frame for the isolation test of what the shell takes from
-     page code (comment.located, and since chunk 3 comment.box and span entries): it speaks the SDK handshake itself and answers with
-     one valid message of each kind (the controls) plus forged ones the shell must drop; after comment mode goes off it sends valid-looking
-     ones anyway. Thread ids come from the anchors' labels ("good", "nan", ...), set by the test. It lists what the shell sent it. -->
+<!-- Forged frame for shell message-validation tests (comment.located, comment.box, span/region entries):
+     speaks the SDK handshake directly, sends one valid control of each kind plus malformed messages,
+     and sends messages after comment mode turns off. Thread IDs come from anchor labels set by the test. -->
 <html><head><meta charset="utf-8"><title>Forged frame</title></head>
 <body><h1 data-testid="heading">Forged frame</h1><ol id="seen" data-testid="seen"></ol><script src="forge.js"></script></body></html>

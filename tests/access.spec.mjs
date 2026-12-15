@@ -1,6 +1,5 @@
-// Access boundaries from the second element-comments review
-// (findings H1 and H2): a sharing change must end what an open page could still do, and a tool result must reach only
-// the frame that asked for it. DECISIONS.md X1, X2; controls in tests/negative-controls.sh.
+// Access boundaries (DECISIONS.md X1, X2; controls in tests/negative-controls.sh):
+// a sharing change ends open access, and a tool result reaches only the frame that asked for it.
 import { test, expect } from "@playwright/test";
 import { APP, uniq, publish, bundle, ownerApi, ownerContext, inviteGuest, openComments, note } from "./support/env.mjs";
 import { rawSend, roomHistory } from "./support/comments-room.mjs";
@@ -51,8 +50,8 @@ test("H1: making a page private ends an invited guest's open comments sockets: n
   await expect.poll(() => g.evaluate(() => window.raw.texts)).toContain("before private");
 
   expect((await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "private" })).status).toBe(200);
-  // the owner keeps access: a socket he opens now writes (his shell's own socket is being reconnected, so a raw one: a write handed to
-  // a socket the server is closing is lost, review 2 M2), and his panel shows it once it is back
+  // The owner keeps access. Open a fresh socket while the shell reconnects (a write sent on a closing socket is lost);
+  // the panel updates once reconnected.
   r.ownerAfter = (await rawSend(owner, name, { type: "comment", id: "o-after", text: "after private" })).stored?.from;
   await expect.poll(() => shown(owner)).toEqual(["before private", "after private"]);
   // the guest writes on both sockets it had open

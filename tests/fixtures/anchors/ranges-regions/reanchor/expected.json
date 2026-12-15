@@ -1,5 +1,5 @@
 {
-  "_written": "2026-12-07T19:43:20.441Z: chunk 3 re-anchoring reference values, per case of cases.json. The generator-inferred \"box\" field was removed 2026-12-07 (nothing reads it; not the reference's output). wording updated 2026-12-11.",
+  "_written": "Expected anchor before publication and matching element and span, if any, after publication. Cases match cases.json by name.",
   "cases": [
     {"name":"range-unchanged","kind":"range","anchor":{"path":"body:nth-of-type(1) > main:nth-of-type(1) > p:nth-of-type(1)","view":"00000000","x":0.104150390625,"y":0.106640625,"pin":{"x":0.15435855263157894,"y":0.475},"sig":{"v":1,"tag":"p","h":"821091569bcc022c"},"label":"Notes","doc":{"x":133.3125,"y":85.3125},"span":{"start":6,"quote":"paragraph"}},"element":"p","hidden":false,"span":{"mode":"exact","rects":[{"top":76.8125,"left":61.359375,"width":72.953125,"height":17}],"start":6}},
     {"name":"range-words-inserted-before","kind":"range","anchor":{"path":"body:nth-of-type(1) > main:nth-of-type(1) > p:nth-of-type(1)","view":"00000000","x":0.104150390625,"y":0.039375,"pin":{"x":0.15435855263157894,"y":0.475},"sig":{"v":1,"tag":"p","h":"0a78f0569d8ca638"},"doc":{"x":133.3125,"y":31.5},"span":{"start":6,"quote":"paragraph"}},"element":"p","hidden":false,"span":{"mode":"requote","rects":[{"top":23,"left":95.15625,"width":72.953125,"height":17}],"start":10}},

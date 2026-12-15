@@ -1,4 +1,3 @@
-// The one size limit of a dictation clip, shared by the Worker's dictate
-// route (413 above it) and the shell (it stops recording on its own as the clip nears it). Import-free, so the shell can bundle it.
-// 2 MB: what fits, measured, in DECISIONS C10.
+// Dictation clip limit shared by the Worker (413 above it) and the shell (auto-stop near the cap).
+// Kept import-free so the shell bundle can import it. See docs/DECISIONS.md C10.
 export const MAX_DICTATION_BYTES = 2 * 1024 * 1024;

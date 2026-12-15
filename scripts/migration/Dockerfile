@@ -1,4 +1,4 @@
-# Codex · 2026-12-14T17:30Z. The production image never contains this entry point or the legacy runtime.
+# The production image never contains this entry point or the legacy runtime.
 ARG LEGACY=artifacts-platform:legacy
 ARG SALON=artifacts-platform:workerd
 FROM ${LEGACY} AS old

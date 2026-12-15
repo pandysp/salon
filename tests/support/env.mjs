@@ -1,5 +1,4 @@
-// Shared test helpers. The hostnames and owner login must match the stack's
-// config (infra/local.env); switching to the real *.ts.net names is a config change there and here (env vars).
+// Shared test helpers and rendered stack config (hostnames and owner login match infra/local.env).
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -7,37 +6,31 @@ import { bundleArtifact } from "../../lib/bundle-artifact.mjs";
 
 export const PROXY_PORT = Number(process.env.CORE_PROXY_PORT ?? 8340);
 export const UPSTREAM_PORT = Number(process.env.CORE_UPSTREAM_PORT ?? 8341);
-export const TAILNET_PORT = PROXY_PORT + 2; // the test proxy's "every client is a tailnet device" door, for pi and its bridge
-// chunk 3: the local container's name, the isolation test's canary, and the stack's MCP servers
+export const TAILNET_PORT = PROXY_PORT + 2; // test-only tailnet door for pi and its bridge (A10)
 export const STACK_NAME = process.env.CORE_STACK_NAME ?? "artifacts-local-app";
-// the stack runs in its Docker container (else: native workerd, e.g. tests/negative-controls.sh; a stopped container of the same name
-// can sit beside it). One copy for tools.spec and review.spec
+// True when running against the Docker container; false under native workerd (negative-controls.sh).
 export const stackRunning = () => { try { return execFileSync("docker", ["inspect", "-f", "{{.State.Running}}", STACK_NAME], { encoding: "utf8" }).trim() === "true"; } catch { return false; } };
 export const stackRestarts = () => (stackRunning() ? execFileSync("docker", ["inspect", "-f", "{{.RestartCount}}", STACK_NAME], { encoding: "utf8" }).trim() : "no running container (native workerd)");
-export const CANARY_PORT = PROXY_PORT + 4; // port layout: scripts/local-env.sh
+export const CANARY_PORT = PROXY_PORT + 4; // port layout in scripts/local-env.sh
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-// 2026-12-14T17:26Z Codex 01a27488. Same store for size, encryption and durability checks.
 export const storePath = (container = stackRunning()) => container ? "/app/.workerd" : path.resolve(ROOT, process.env.CORE_NATIVE_DATA_DIR ?? "app/.workerd");
-// the stack's config as scripts/local-env.sh renders it for this CORE_PROXY_PORT (the one renderer; it writes .run/local-<port>.env
-// and .mcp.json and prints nothing else on stdout).
+// Render stack config through scripts/local-env.sh so tests and ops scripts share one port layout (L3).
 const [envFile, mcpFile] = execFileSync("bash", ["-c", ". scripts/local-env.sh && echo $LOCAL_ENV && echo $MCP_CONFIG"],
   { cwd: ROOT, encoding: "utf8", env: { ...process.env, CORE_PROXY_PORT: String(PROXY_PORT) } }).trim().split("\n");
-// exported for the dictation tests' fake AssemblyAI key
 export const CONFIG = Object.fromEntries(fs.readFileSync(path.join(ROOT, envFile), "utf8").split("\n")
   .filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 export const MCP_SERVERS = JSON.parse(fs.readFileSync(path.join(ROOT, mcpFile), "utf8"));
-export const APP = process.env.CORE_APP_ORIGIN ?? CONFIG.APP_ORIGIN;          // single source: infra/local.env
+export const APP = process.env.CORE_APP_ORIGIN ?? CONFIG.APP_ORIGIN;
 export const CONTENT = process.env.CORE_CONTENT_ORIGIN ?? CONFIG.CONTENT_ORIGIN;
 export const OWNER_LOGIN = process.env.CORE_OWNER_LOGIN ?? CONFIG.OWNER_LOGINS.split(",")[0];
-export const OWNER_NAME = CONFIG.OWNER_NAME; // the owner's display name (infra/local.env)
+export const OWNER_NAME = CONFIG.OWNER_NAME;
 export const AGENT_TOKEN = process.env.CORE_AGENT_TOKEN ?? CONFIG.AGENT_TOKEN;
-// Test runs write here (untracked).
 export const EVIDENCE = process.env.CORE_EVIDENCE_DIR ?? path.join(ROOT, ".run/evidence");
 fs.mkdirSync(EVIDENCE, { recursive: true });
 
 export const tailnet = () => ({ "x-test-tailnet": process.env.TAILNET_TEST_SECRET });
-// Codex · 2026-12-14T18:01Z. These are the headers our test proxy adds on public requests. When workerd refuses an upload
-// early (413) can come back from the proxy as a 502 (DECISIONS X13). Moved here from review.spec's B1
+// Funnel headers matching the test proxy, for tests that post oversized uploads directly to workerd
+// so an early 413 cannot turn into a proxy 502 on EPIPE (DECISIONS X13).
 export const funnelHeaders = () => { const h = new URL(APP).host; return { host: h, "x-forwarded-host": h, "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1", "tailscale-funnel-request": "?1" }; };
 export const uniq = (p) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 export const note = (file, data) => fs.writeFileSync(path.join(EVIDENCE, file), typeof data === "string" ? data : JSON.stringify(data, null, 2) + "\n");
@@ -102,7 +95,7 @@ export async function inviteGuest(browser, artifact, name) {
   return { ctx, page, auth, inviteUrl: inv.body.url };
 }
 export const frame = (page) => page.frameLocator('[data-testid="artifact-frame"]');
-// The viewer's Share (owner panel) and Comments panels are collapsed by default (shell restyle): open one before using its controls. Idempotent; tests check the same things as before.
+// Share and Comments panels start collapsed; openPanel is idempotent.
 const openPanel = async (page, toggle) => { const t = page.getByTestId(toggle); if ((await t.getAttribute("aria-expanded")) !== "true") await t.click(); };
 export const openShare = (page) => openPanel(page, "share-toggle");
 export const openComments = (page) => openPanel(page, "comments-toggle");

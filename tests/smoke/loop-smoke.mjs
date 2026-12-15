@@ -1,17 +1,11 @@
-// Driver for the real-pi smoke run of DoD 7:
-// plays the owner and a guest in Chrome while a real pi session (spawned by hand) does pi's part. One phase per call.
-// The smoke pi runs the owner's helper agents (hydra heads), which pushed the first run beyond its task (pgrep -fl, listing
-// ~/.config, browser tabs). Its spawn prompt must therefore bind it to the smoke run's rules and say that hydra heads don't
-// override them.
-//   a <name>   the owner opens the page (waits for pi's v1), comments "make the heading say Hello there", waits for the change live + pi's reply
-//   b <name>   a guest comments; for 30 s checks that pi cannot see it (get_comments) and that it is not in the live pi
-//              session transcript (PI_SESSION_FILE); the owner forwards; waits for pi's reply
-//   c <name>   (pi is stopped) the owner comments; exits once stored
-//   w <name> <text>  waits until pi replied in the thread with <text> (after reviving / spawning pi)
-// Since 2026-12-07 (DECISIONS C2) pi answers in the thread and leaves resolving to the people: after pi's reply
-// the driver waits 20 s, logs whether the thread is still open (it should be), then resolves it as the owner in the shell.
-//   d <name>   the owner watches the page while a FRESH pi session updates it; waits for the next version on the same URL
-// Needs tests/smoke/proxy.mjs running with the same TAILNET_TEST_SECRET; NODE_TLS_REJECT_UNAUTHORIZED=0 (test cert).
+// Manual end-to-end driver for the authoring loop with a live pi session (one phase per call).
+// Plays the owner and a guest in Chrome while pi uses the bridge extension and MCP tools.
+//   a <name>         owner comments on v1; waits for live update and pi's reply
+//   b <name>         guest comments; verifies pi does not see it for 30 s (get_comments + PI_SESSION_FILE), then owner forwards
+//   c <name>         owner comments while pi is stopped
+//   w <name> <text>  waits for pi's reply after restart/resume (checks thread stays open 20 s per DECISIONS C2, then owner resolves)
+//   d <name>         watches for a live update from a fresh pi session on the same URL
+// Requires tests/smoke/proxy.mjs with the same TAILNET_TEST_SECRET and NODE_TLS_REJECT_UNAUTHORIZED=0.
 import fs from "node:fs";
 import { chromium } from "@playwright/test";
 import { APP, ownerApi, ownerContext, inviteGuest, frame, EVIDENCE, openComments } from "../support/env.mjs";
@@ -33,7 +27,7 @@ async function ownerPage() {
   log(`owner page open: ${await p.getByTestId("artifact-version").textContent()}, h1 ${JSON.stringify(await frame(p).locator("h1").textContent())}`);
   return p;
 }
-async function comment(p, text) { await openComments(p); /* panel collapsed since the shell restyle (fixed) */ await p.getByTestId("comment-input").fill(text); await p.getByTestId("comment-send").click(); await thread(p, text).waitFor(); log(`comment posted: ${JSON.stringify(text)}`); }
+async function comment(p, text) { await openComments(p); await p.getByTestId("comment-input").fill(text); await p.getByTestId("comment-send").click(); await thread(p, text).waitFor(); log(`comment posted: ${JSON.stringify(text)}`); }
 async function waitHandled(p, text) {
   const th = thread(p, text);
   await th.getByTestId("thread-reply").filter({ hasText: /^pi / }).first().waitFor({ state: "attached", timeout: 6 * MIN });

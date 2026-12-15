@@ -1,4 +1,4 @@
-# 2026-12-14T17:25Z Codex 01a27488. Verified Linux arm64 binaries and the pre-built Worker (npm run build).
+# Verified Linux arm64 binaries and the pre-built Worker (npm run build).
 FROM debian:trixie-slim
 ARG WORKERD_V=1.20261211.1 WORKERD_SHA=b121ae5201988cab3f765a1692c8fa667658b70b398c7e808e11a480cf469da9
 ARG TS_V=1.104.7 TS_SHA=d6bed2720310b328b861f943d7b4016c5358a9bad60575eb51e8143b79068484

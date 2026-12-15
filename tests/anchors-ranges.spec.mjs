@@ -1,8 +1,7 @@
-// Text-range and region comments (chunk 3) against the vectors:
-// reference values in tests/fixtures/anchors/ranges-regions/ (wording updated).
-// Every gesture goes through the SDK on a page that plays the shell (tests/support/sdk-page.mjs): real mouse drags, Shift and
-// Escape, or the host's comment.pickSelection. Re-anchoring: the anchor is captured on `before`
-// (and must equal the reference's), then found on `after`. Plain pages, no stack: NO_STACK=1 npx playwright test --project anchors
+// Text-range and region comments against the test vectors in tests/fixtures/anchors/ranges-regions/.
+// Gestures run through the SDK on a mock shell page (tests/support/sdk-page.mjs): real mouse drags,
+// Shift/Escape, and comment.pickSelection. Re-anchoring captures on `before` and resolves on `after`.
+// Runs without a platform stack: NO_STACK=1 npx playwright test --project anchors
 import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -85,8 +84,8 @@ test.describe("regions: capture", () => {
       await page.mouse.up();
       if (c.shift) await page.keyboard.up("Shift");
     } else {
-      // a box the reference's host drew: Salon has no such message (regions come only from drags), so the pick rules are called
-      // directly; kept because the background region they reach is reachable by a real drag too (BRIEF-chunk3 cleanup, item 2-3)
+      // Salon produces regions only from drags (no host-drawn box message); call pickRegion directly
+      // to cover the same background-region path a real drag can reach.
       const pick = await page.evaluate(({ box, corner }) => window.__anchors.pickRegion(box, corner), { box: want.box, corner: c.corner });
       await page.evaluate((p) => p && window.fromSdk.push({ kind: "comment.pick", ...p }), pick);
     }
@@ -98,10 +97,9 @@ test.describe("regions: capture", () => {
   });
 });
 
-// Re-anchoring: capture on `before` through the SDK (a host-asked selection, or a real drag), compare with the reference's anchor,
-// then on `after`: the element the rules find (data-v, "doc" or null), whether it is listed hidden, and the span result. A region
-// comment is found like a click; the vectors' `box` (the region drawn from the element's rect, inferred by the vector generator, not
-// a reference value) is not checked: no message carries it (lead, 2026-12-08).
+// Re-anchoring: capture on `before` via the SDK, compare the anchor against expected.json,
+// then resolve on `after` (data-v, "doc", or null; hidden flag; and span result).
+// Region boxes are not checked here because the anchor vector format does not carry a rendered box.
 const REANCHOR = json("reanchor/cases.json"), REANCHOR_EXPECTED = json("reanchor/expected.json").cases;
 test.describe("text ranges and regions: re-anchoring", () => {
   for (const c of REANCHOR.cases) test(c.name, async ({ page }) => {
@@ -139,7 +137,7 @@ test.describe("text ranges and regions: re-anchoring", () => {
   });
 });
 
-// Protocol (BRIEF-chunk3 "Protocol", the one definition): the host's asks, the live box, markers with spans.
+// SDK-to-shell protocol: comment.pickSelection, live drag boxes, and span/region markers.
 const PROTO = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font:16px/20px Arial,sans-serif} main{padding:16px;width:760px}
   .pad{height:120px;background:#eee;margin:8px 0} #scroller{height:150px;overflow:auto;background:#ddd} #scroller div{height:600px}</style></head><body><main>
   <h1>Proto</h1><p id="p">Alpha paragraph with enough text to fingerprint and a few more words.</p>
@@ -235,8 +233,7 @@ test("protocol: comment.located carries the span's mode and rects for a text-ran
   const [at] = (await sent(page, "comment.located")).map((m) => m.at);
   const quoteRects = await page.evaluate(() => [...window.textRange(document.querySelector("#p"), 6, 15).getClientRects()].map((r) => ({ top: r.top, left: r.left, width: r.width, height: r.height })));
   expect(at[0]).toEqual({ id: "r", x: range.x * 1280, y: range.y * 800, span: { mode: "exact", rects: quoteRects } });
-  // the region comment (2026-12-08, as observed in Claude: its saved box is drawn again): the re-found region's rect, the drawn box
-  // within the 3-decimal rounding of the saved fractions
+  // region comment: resolved box matches the drawn box within the 3-decimal fraction rounding
   expect(Object.keys(at[1]).sort()).toEqual(["id", "region", "x", "y"]);
   expect([at[1].x, at[1].y]).toEqual([padBox.left + padBox.width, padBox.top + padBox.height]);
   for (const k of ["top", "left", "width", "height"]) expect(Math.abs(at[1].region[k] - padBox[k]), k).toBeLessThan(1);
@@ -266,8 +263,7 @@ test("protocol: comment.located carries the span's mode and rects for a text-ran
   expect((await sent(page, "comment.located"))[5].at[1]).toEqual({ id: "g", hidden: true });
 });
 
-// ---- Rules the vectors leave open (a mutation of each passed every vector test). Expected values come from the rules text
-// (the range and region rules), not from the reference values.
+// ---- Additional range and region rules not exercised by the vector fixtures.
 const BASE = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font:16px/20px Arial,sans-serif} p{margin:0}</style><style id="scene"></style></head><body></body></html>`;
 const sceneFn = () => { window.scene = (html, css = "") => { document.getElementById("scene").textContent = css; document.body.innerHTML = html; scrollTo(0, 0); getSelection().removeAllRanges(); }; };
 
@@ -469,9 +465,7 @@ test("region pick rules the vectors leave open: the container walk, the comment 
   expect(got.noPlace.label).toBeUndefined();
 });
 
-// The background region: a drag below a short page (the page's box covers less than 85 % of the drag's box). The only way to
-// one in Salon, since regions come only from drags (no host-drawn boxes).
-// Confirmed against the reference: the same two drags give exactly these anchors and rects.
+// Background region: dragging below a short page (where the page box covers under 85% of the drag box).
 test("region rule the vectors leave open: a drag below a short page is a background region", async ({ page }) => {
   await openSdk(page, BASE);
   await page.evaluate(sceneFn);
@@ -511,8 +505,7 @@ test("span rules the vectors leave open: no rects when the quote starts in an el
   expect(got.zero.span.rects.every((q) => q.width > 0 && q.height > 0)).toBe(true);
 });
 
-// After a pick the hover frame stays away until the pointer really moves (lead, 2026-12-08: in Claude no frame is visible while
-// the composer is open). One case per pick: click, text range by mouse, region drag, the host's selection ask.
+// After a pick, the hover frame stays hidden until the pointer moves (click, text range, region drag, or host ask).
 test("after a pick the hover frame stays away until the pointer moves (click, text range, region, host ask)", async ({ page }) => {
   await openSdk(page, BASE);
   await page.evaluate(helpers);
@@ -568,9 +561,8 @@ test("after a pick the hover frame stays away until the pointer moves (click, te
   await backAfterMove(h);
 });
 
-// After a text-range pick the frame's own selection is hidden, not cleared (lead, 2026-12-08, as observed in Claude: while the
-// composer is open the page shows only the shell's highlight; after Escape the selection is there as before). Compared in pixels:
-// the paragraph with the hidden selection looks exactly like the paragraph with nothing selected.
+// After a text-range pick, the frame hides the native selection without clearing it so only the shell highlight
+// shows while the composer is open; closing the composer restores it. Verified by pixel comparison.
 test("after a text-range pick the selection is hidden, not cleared, until the shell stops showing the pick (or a press, a key, a new selection, comment mode off)", async ({ page }) => {
   await openSdk(page, BASE);
   await page.evaluate(helpers);
@@ -607,8 +599,8 @@ test("after a text-range pick the selection is hidden, not cleared, until the sh
   await locate([{ id: "existing", anchor }, { id: "draft:pin", anchor }]);
   await frames(page);
   expect(await hidden()).toBe(true);
-  // Escape in the shell: its locate keeps the saved thread but no longer asks for the draft, and the selection shows again,
-  // unchanged (second review L1: decided by the draft's id, not by any matching anchor)
+  // Closing the composer drops the draft id from comment.locate while keeping saved threads,
+  // restoring the native selection (keyed by the draft id, not by anchor match).
   await locate([{ id: "existing", anchor }]);
   await frames(page);
   expect(await selected()).toBe(quote);

@@ -10,7 +10,7 @@ test.afterAll(() => note("dod2-identity.json", results));
 const me = (headers = {}) => fetch(APP + "/api/me", { headers }).then((r) => r.json());
 
 test("tailnet owner signs in without a login; the header alone is not identity anywhere else", async ({ browser }) => {
-  // the owner's browser: the tailnet header is on every request, but he is "not signed in" until the sign-in route mints his session
+  // owner's browser carries the tailnet header, but stays "not signed in" until /signin mints a session
   const ctx = await browser.newContext({ extraHTTPHeaders: tailnet() }), p = await ctx.newPage();
   await p.goto(APP + "/");
   await expect(p.getByTestId("viewer")).toHaveText("not signed in");
@@ -62,8 +62,8 @@ test("a public request with a forged Tailscale-User-Login is not the owner and r
   results.ownerCookieViaFunnel = await fetch(APP + `/api/artifacts/${name}/sharing`, { method: "POST", headers: { cookie: await ownerSession(), origin: APP, "content-type": "application/json" }, body: '{"mode":"link"}' }).then((r) => r.status);
   expect(results.ownerCookieViaFunnel).toBe(403);
   expect((await ownerApi(`/api/artifacts/${name}`)).body).toMatchObject({ sharing: "private", current_version: 1 }); // nothing changed
-  // defence in depth inside the Worker: even if a forged login reached workerd, the Funnel marker that tailscale sets on public
-  // traffic keeps the sign-in from minting a session (direct to workerd, bypassing the proxy). Codex · 2026-12-14T18:01Z
+  // defence in depth inside the Worker: even if a forged login reached workerd, Tailscale's Funnel marker
+  // on public traffic prevents /api/signin/owner from minting a session (direct to workerd, bypassing the proxy)
   results.forgedWithFunnelMarker = await new Promise((resolve, reject) => {
     const q = http.request({ host: "127.0.0.1", port: UPSTREAM_PORT, path: "/api/signin/owner", method: "POST",
       headers: { host: new URL(APP).host, origin: APP, ...forged, "tailscale-funnel-request": "?1" } }, (r) => { let d = ""; r.on("data", (c) => (d += c)); r.on("end", () => resolve({ status: r.statusCode, body: d })); });
@@ -175,7 +175,7 @@ test("guest registers a passkey from an invite, signs in again later; invalid an
   await c3.close();
 });
 
-// Codex salon-passkey-01a26b7f, 2026-12-14T17:25:23Z. Hold Chrome's real signed response past workerd's 10 s idle eviction.
+// Hold Chrome's real signed response past workerd's 10 s idle eviction.
 test("passkey sign-in survives idle and rejects a replay", async ({ browser }) => {
   const name = uniq("idle-passkey");
   await publish(name, "artifacts/shared-list", "v1");
@@ -207,7 +207,7 @@ test("passkey sign-in survives idle and rejects a replay", async ({ browser }) =
   } finally { await ctx.close(); }
 });
 
-// Codex salon-passkey-01a26b7f, 2026-12-14T17:27:20Z. Even a failed attempt must consume the challenge.
+// Even a failed attempt must consume the challenge.
 test("concurrent passkey attempts can use a challenge only once", async () => {
   const options = await fetch(APP + "/api/signin/options", { method: "POST" });
   expect(options.status).toBe(200);
@@ -268,7 +268,7 @@ test("sharing: private, invited and link are enforced; artifact files need the c
   // path tokens: the current one works; a forged one, none, and the previous version's one are refused
   const src = await p.locator('[data-testid="artifact-frame"]').getAttribute("src");
   const cap = decodeURIComponent(src.split("/c/")[1].split("/")[0]);
-  const st = (u) => fetch(u, { headers: { "sec-fetch-dest": "iframe" } }).then((r) => r.status); // as the shell's frame loads it (review F8)
+  const st = (u) => fetch(u, { headers: { "sec-fetch-dest": "iframe" } }).then((r) => r.status); // match the shell's iframe fetch
   results.sharing.content = {
     current: await st(src),
     // forge a MAC character in the middle (the last one also carries padding bits)

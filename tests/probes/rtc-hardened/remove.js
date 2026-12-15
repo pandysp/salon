@@ -1,5 +1,4 @@
-// The candidate mitigation (lead's ask): a platform-served first script that
-// removes WebRTC from the artifact window, makes it non-restorable, and also scrubs every child frame it can intercept.
+// Candidate mitigation probe: removes WebRTC globals non-restorably and scrubs intercepted child frames.
 (() => {
   const NAMES = ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceCandidate", "RTCSessionDescription",
     "RTCRtpSender", "RTCRtpReceiver", "RTCRtpTransceiver", "RTCPeerConnectionIceEvent", "RTCDtlsTransport", "RTCIceTransport",

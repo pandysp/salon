@@ -1,9 +1,8 @@
-// The transcription services of src/worker/transcribers.ts
-// (DECISIONS C10, option 1): the one shared kit every real entry passes, run in Node against the fake (tests/support/fake-transcription.mjs,
-// the only mock), with no stack and no browser; and the configuration check behind the Worker's gate. Review astra (same day): what a
-// caller sees never holds a provider's text or the key (H1; the configured keys are the non-secret sentinels), answers are cut at
-// 256 KB (H2), no redirects (M1), an answer that stalls or breaks off after its headers is the service's 502 (M3), exact file names (L3).
-// Add a service: README, "Dictation" (one transcriberCases(...) line below is step 4).
+// Transcription services in src/worker/transcribers.ts (DECISIONS C10):
+// shared contract suite against the fake server (tests/support/fake-transcription.mjs)
+// with no stack or browser, plus configuration validation. Covers key redaction and provider-text
+// suppression, 256 KB answer caps, no redirects, stalled/truncated answers as 502, and clip filenames.
+// See README.md ("Dictation") for adding a service (add one transcriberCases line below).
 import http from "node:http";
 import { test, expect } from "@playwright/test";
 import { CONFIG } from "./support/env.mjs";
@@ -16,8 +15,8 @@ test.beforeAll(async () => { fake = await startFakeTranscription(); });
 test.afterAll(async () => { await fake?.close(); });
 test.beforeEach(() => fake.reset());
 
-// Codex 01a274f1 · 2026-12-14T17:58:43Z. Workerd closes the upstream connection at request teardown
-// even if the body is untouched. Check the stream itself here and keep the HTTP check in dictation.spec.
+// workerd closes the upstream connection on request teardown even if the body is untouched;
+// test explicit stream cancellation here and keep the HTTP check in dictation.spec.mjs.
 test("review astra N2: cancel an oversized answer before refusing it, without reading it", async () => {
   const events = [];
   const body = new ReadableStream({
@@ -42,9 +41,9 @@ const logged = async (f) => {
   try { return { result: await f(), log: lines.join("\n") }; } finally { console.log = log; }
 };
 
-// The kit: the request, its answer and every way it can fail. `ok(text)` and `error(status, message)` are the service's own answer shapes;
-// `label` is how its messages name it; `key` is its configured secret (a non-secret test value, so a sentinel), or none for a keyless
-// service: then the key cases are left out (re-check N3); `env` changes the configuration for this run.
+// Shared contract suite: request shape, response handling, and failure modes. ok(text) and
+// error(status, message) build provider responses; label names the service in errors; key is a
+// non-secret test sentinel (omit for keyless services to skip key-redaction cases); env overrides config.
 function transcriberCases(name, { label, ok, error, authorization, key, env = {} }) {
   test.describe(`transcriber ${name}${key ? "" : " (no key)"}`, () => {
     const run = (signal = AbortSignal.timeout(90_000), type = "audio/webm;codecs=opus") => {
@@ -52,8 +51,8 @@ function transcriberCases(name, { label, ok, error, authorization, key, env = {}
       expect(t.problems).toBeUndefined();
       return t.entry.transcribe({ audio: clip(type), type, settings: t.settings, signal });
     };
-    // the caller's view: the status and the message; the log has the name, status, size and at most the structured error message,
-    // with the key as "[key]"; never a piece of the key, a raw body or a transcript (re-check N1)
+    // Caller sees only the 502 status and generic message; logs keep service name, status, size,
+    // and structured error with keys replaced by "[key]" — never key fragments, raw bodies, or transcripts.
     const fails = async (answer, message, { signal, inLog, notInLog = [] } = {}) => {
       fake.answer = answer;
       const { result, log } = await logged(() => failure(run(signal)));
@@ -112,8 +111,8 @@ function transcriberCases(name, { label, ok, error, authorization, key, env = {}
   });
 }
 
-// "Add a service" (review astra L5, re-check): a throwaway entry added to the table is picked up by the gate, the table's names and the whole
-// kit, with its name written nowhere else (it borrows openai-compatible's request, so the fake's OpenAI route answers it)
+// Registry extensibility: adding an entry to TRANSCRIBERS wires it into validation and the full suite
+// with no other code changes (reuses openai-compatible's request format against the fake server).
 const THROWAWAY = { ...TRANSCRIBERS.find((t) => t.name === "openai-compatible"), name: "throwaway-test-entry" };
 TRANSCRIBERS.push(THROWAWAY);
 
@@ -121,9 +120,9 @@ transcriberCases("assemblyai-dictation", { label: "AssemblyAI", authorization: C
   ok: (text) => ({ text: "verbatim words", llm_response: text }), error: (status, detail) => ({ status, title: "Error", detail }) });
 const openai = { label: "the transcription service", ok: (text) => ({ text }), error: (status, message) => ({ error: { message, type: "invalid_request_error" } }) };
 transcriberCases("openai-compatible", { ...openai, authorization: `Bearer ${CONFIG.TRANSCRIBE_API_KEY}`, key: CONFIG.TRANSCRIBE_API_KEY });
-// keyless (a local server): no Authorization header, and the kit without its key cases (re-check N3)
+// keyless (local server): no Authorization header; skips key-redaction cases
 transcriberCases("openai-compatible", { ...openai, authorization: null, env: { TRANSCRIBE_API_KEY: undefined } });
-transcriberCases(THROWAWAY.name, { ...openai, authorization: `Bearer ${CONFIG.TRANSCRIBE_API_KEY}`, key: CONFIG.TRANSCRIBE_API_KEY }); // the whole kit (the lead's brief)
+transcriberCases(THROWAWAY.name, { ...openai, authorization: `Bearer ${CONFIG.TRANSCRIBE_API_KEY}`, key: CONFIG.TRANSCRIBE_API_KEY });
 
 test("openai-compatible names the file after the clip's type: clip.webm, clip.mp4 (review astra L3)", async () => {
   const t = transcriber({ ...CONFIG, TRANSCRIBER: "openai-compatible" });
@@ -147,11 +146,11 @@ test("the clip's media type: audio only, as sent (review astra L3)", () => {
 
 test("the gate's check and the 'none' entry: TRANSCRIBER required and known (its value never repeated), its required settings set; none = no microphone, 404", async () => {
   const names = TRANSCRIBERS.map((t) => t.name);
-  // membership, not the full inventory, so a new entry needs no change here (review astra L5)
+  // check membership, not the exact list, so adding a service needs no edit here
   for (const n of ["none", "assemblyai-dictation", "openai-compatible", THROWAWAY.name]) expect(names).toContain(n);
   const problems = (env) => transcriber(env).problems ?? [];
   expect(problems({})).toStrictEqual([`TRANSCRIBER must be set (one of ${names.join(", ")})`]);
-  // a key pasted into TRANSCRIBER is not published in the 500 (review astra H1)
+  // an unknown TRANSCRIBER value (for instance a pasted key) is not echoed in the 500
   expect(problems({ TRANSCRIBER: CONFIG.ASSEMBLYAI_API_KEY })).toStrictEqual([`TRANSCRIBER is not one of ${names.join(", ")}`]);
   expect(problems({ TRANSCRIBER: "assemblyai-dictation" })).toStrictEqual(["ASSEMBLYAI_API_KEY must be set for TRANSCRIBER=assemblyai-dictation"]);
   expect(problems({ TRANSCRIBER: "openai-compatible", TRANSCRIBE_MODEL: "m" })).toStrictEqual(["TRANSCRIBE_BASE_URL must be set for TRANSCRIBER=openai-compatible"]);

@@ -1,21 +1,24 @@
-
 # Move an existing Salon to workerd
 
-Use this once for a **single-node Docker installation** of Salon on celld 0.6.3, Linux arm64.
-A new installation can start with [the README](README.md#run-it). The application and content
-hostnames stay the same. Keep both Tailscale volumes, your configuration and the original token
-encryption key. Leave the content node and any separate media servers running.
+Use this guide once for a **single-node Docker installation running celld 0.6.3 on Linux arm64**.
+For a new installation, [start here](README.md#run-it).
 
-**Plan a brief interruption.** Publishing and playback requests that need fresh authorization
-pause while the app is down. Open viewers may need a reload. Anyone in the middle of a passkey
-prompt should start it again. Registered keys and issued sessions move with the pages.
+Keep the original hostnames, both Tailscale volumes, configuration and token encryption key.
+Leave the content node and separate media servers running.
+
+**Plan a brief interruption.** While the app is down, publishing pauses. Playback
+pauses if it needs fresh authorization. Open pages may need a reload. Registered passkeys and sessions
+survive the move. Restart any passkey prompt that was in progress.
 
 ## Prepare while the old app is running
 
-Use Bash from the repository root. Start a new shell for each installation. The commands below
-use production names. For a local stack use `mode=local` and `app=${CORE_STACK_NAME:-artifacts-local-app}`
-with your usual local port settings. Keep the original local key in `.run/<stack>-token-key`
-or supply the same `CORE_TOKEN_KEY_FILE`. Use fresh image tags and keep the old image for recovery.
+Allow disk space for a copy of the old store and the new volume. Use a fresh Bash shell
+in the repo root for each installation. Choose unused image tags and keep the old image
+for recovery. Stop on any error.
+
+The commands use production names. For a local stack, replace the `mode` and `app` lines
+with `mode=local` and `app=${CORE_STACK_NAME:-artifacts-local-app}`. Keep your local ports
+and the original key at `.run/<stack>-token-key` or the same `CORE_TOKEN_KEY_FILE`.
 
 ```bash
 set -euo pipefail
@@ -26,7 +29,12 @@ new="$app-workerd"
 legacy="artifacts-platform:$app-before-workerd"
 candidate="artifacts-platform:$app-workerd"
 export SALON_MIGRATOR="artifacts-platform:$app-transfer"
+```
 
+Keep this shell open for the rest of the migration. If it exits on error, restore
+your environment and rerun only the variable block above before recovery.
+
+```bash
 docker volume inspect "$old" >/dev/null
 docker image tag "$(docker inspect --format '{{.Image}}' "$app")" "$legacy"
 npm ci
@@ -36,14 +44,14 @@ scripts/migrate.sh prepare "$legacy" "$candidate"
 node tests/migration.mjs
 ```
 
-The test creates its own volumes. It checks a forward transfer, a write on workerd, and a
-reverse transfer. Save an existing viewer link, a page version and a room message for your
-own checks. Record additional paths with `docker exec artifacts-usercontent tailscale funnel status`
-if you have them. Keep those addresses private.
+The test uses disposable volumes to check a forward transfer, a workerd write and a reverse
+transfer. Save a viewer link, a page version and a room message to check after the switch.
+In production, record any extra routes with `docker exec artifacts-usercontent tailscale funnel status`.
+Keep those addresses private.
 
 ## Switch the app
 
-Pause publishers. If a command fails, stop and inspect the error before going further.
+Pause publishers and stop pi sessions that follow pages before replacing the app.
 
 ```bash
 docker update --restart=no "$app"
@@ -53,39 +61,42 @@ scripts/up.sh "$mode"
 scripts/status.sh "$mode"
 ```
 
-The transfer refuses a running source or an existing destination. It mounts the source
-read-only and works on a copy inside a disposable container with no external network. Allow
-space for that copy and the new store. The old volume stays intact. A failed transfer can
-leave a partial destination. Never create its verification marker yourself.
+The transfer refuses an active source or an existing destination. It mounts the source
+read-only and works on a copy in a disposable container with no external network.
 
-The command prints the number of records and a SHA-256 digest. It reopens the destination
-in a fresh runtime and checks the schema, all application rows, file bytes and both
-auto-increment counters. It checks both rooms per artifact and refuses unaccounted objects
-or a source that changed during transfer. Only then does it write `.salon-migrated`.
-The production image contains neither the transfer entry point nor celld.
+**Wait for `Verified`.** The transfer prints row counts and a SHA-256 digest, then reopens
+the destination in a fresh runtime. It compares the table and column lists, application
+rows, file bytes and both auto-increment counters. It checks both rooms per artifact and
+rejects unaccounted objects or changes to the source. Only then does it write
+`.salon-migrated`. A failure can leave a partial volume. Never create the marker yourself.
 
-Open the saved link in a signed-out window. Check the original version, a file or film and
-the room history. Confirm a private page still denies access. Check the owner session and
-reconnect a publisher. Compare the content node's routes with the list from before the switch.
-Keep the old volume and image until you accept this result.
+Before retiring the old volume or image, check the deployment.
+
+- Open the saved link signed out. Check the version, a file or film and the room history.
+- Verify that a private page still denies access and that the owner session still works.
+- Reconnect a publisher with the matching pi extension. Compare the content node's routes
+  with the list you saved.
 
 ## Recover
 
-**If the forward transfer failed before starting workerd**, the old container is still stopped.
-After confirming that no replacement app is running, restore its restart policy with
-`docker update --restart=unless-stopped "$app"` and run `docker start "$app"`.
-Leave the failed destination out of service. Inspect it before explicitly retiring it.
+### Transfer failed before workerd started
 
-**If the transfer succeeded but startup failed**, inspect `docker ps -a` and the error from
-`scripts/up.sh`. The old container may already have been removed. If a replacement exists,
-check `docker logs "$app"` and its mounts. Fix the startup problem and repeat
-`scripts/up.sh "$mode"` with the verified new volume. Do not repeat the forward transfer or
-restart the old writer. A failed readiness check alone cannot tell you whether the new app
-served a request.
+Confirm no replacement app is running. The old container is stopped and the old volume is intact.
+Run `docker update --restart=unless-stopped "$app"` and `docker start "$app"`.
+Keep the failed destination out of service. Inspect it before retiring it.
 
-**If workerd has accepted traffic**, its database is authoritative. Simply reopening the old
-volume can lose comments or restore access someone revoked. Stop writes and transfer back
-into a new volume. Use the same image, configuration and hostnames as before the upgrade.
+### Transfer succeeded but startup failed
+
+Check `docker ps -a` and the error from `scripts/up.sh`. The old container may be gone.
+If a replacement exists, check `docker logs "$app"` and its mounts. Fix startup and rerun
+`scripts/up.sh "$mode"` with the verified volume. Never repeat the transfer or restart
+the old writer. A failed readiness check alone cannot tell you whether workerd served requests.
+
+### Return to celld after workerd accepted traffic
+
+**Treat the workerd store as authoritative.** Reopening the old volume can lose comments
+or restore revoked access. Stop writes and transfer back to a new volume. Keep the original
+image, configuration and hostnames.
 
 ```bash
 back="$app-celld-recovered-$(date -u +%Y%m%d%H%M%S)"
@@ -95,8 +106,8 @@ scripts/migrate.sh reverse "$new" "$back"
 docker rename "$app" "$app-workerd-stopped"
 ```
 
-For production, start the preserved celld image with the freshly restored volume. This
-uses the original app identity and keeps the existing content host.
+**Production only.** Start the preserved image with the recovered volume, original app identity
+and existing content host.
 
 ```bash
 key=$(sed -n 's/^TOKEN_KEY_FILE=//p' infra/prod.env)
@@ -111,7 +122,7 @@ docker run -d --name "$app" --hostname "$app" --network artifacts-net \
   -v "$back:/app/.celld" "$legacy"
 ```
 
-For a local stack use the local configuration instead.
+**Local only.** Use the local configuration instead:
 
 ```bash
 source scripts/local-env.sh
@@ -133,4 +144,4 @@ must start from the recovered data and use a fresh destination.
 and the state stored outside Salon. The engine is pinned in [infra/Dockerfile](infra/Dockerfile).
 The [maintenance build](scripts/migration/Dockerfile) verifies the original celld and esbuild
 binaries. Its [Worker](scripts/migration/transfer.js) shares the application’s constructors.
-Only the offline image can read and write transfer pages. It never needs a login or token key.
+Only the offline image includes celld and the transfer endpoint. It needs no login or token key.

@@ -1,5 +1,4 @@
 #!/bin/bash
-# 2026-12-14T17:28Z Codex 01a27488. Native workerd dev loop with the same local-only egress as Docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT=${CORE_UPSTREAM_PORT:-8341}
@@ -22,7 +21,7 @@ stop_native() {
 if [ "${1:-}" = stop ]; then stop_native; exit; fi
 : "${WORKERD:?set WORKERD to a native workerd 1.20261211.1 binary}"
 if [ -d app/.celld ] && [ -z "${CORE_NATIVE_DATA_DIR:-}" ]; then sh scripts/check-store.sh "$store" migrated; fi
-# Codex · 2026-12-14T18:09Z. Generate the local key only when creating a store.
+# Generating a new key for an existing store would strand its encrypted connections.
 if [ -d "$store" ] && [ -n "$(ls -A "$store")" ]; then
   [ -s "$TOKEN_KEY_FILE" ] || { echo "missing token key for existing native store" >&2; exit 1; }
 else

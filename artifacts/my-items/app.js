@@ -1,5 +1,4 @@
-// Shows the viewer's own items; without consent or a connection
-// it says so and shows no data. The page never sees a token: the shell calls the tool with the viewer's connection.
+// The shell uses the viewer’s connection. The page sees results but never the OAuth token.
 const status = document.querySelector('[data-testid="status"]'), list = document.querySelector('[data-testid="items"]');
 const MSG = { declined: "No live data: you chose not to share your account with this page.", not_connected: "Connect your account (link above the page) to see your items.", consent_required: "Waiting for your permission." };
 await window.artifact.ready;

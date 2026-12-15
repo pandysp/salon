@@ -1,46 +1,36 @@
-// artifact-sdk.js: the only way an artifact talks to the platform. Plain JS, no framework, served by the content host at
-// /_sdk/artifact-sdk.js; load it with a classic <script> before your app script. It talks to the shell (the trusted page that
-// embeds the artifact) over a MessageChannel; the shell decides what is allowed. The artifact has no network access (CSP).
+// artifact-sdk.js: the sole interface between an artifact iframe and the Salon shell.
+// Served as a classic script at /_sdk/artifact-sdk.js on the content host (bundled with ./anchor.js
+// by scripts/build.mjs). The shell handles room and tool requests over a private MessageChannel.
+// CSP blocks fetch and WebSockets. For WebRTC exposure see docs/ARCHITECTURE.md, risk 1.
 //
-//   artifact.ready                  Promise, resolves once the shell answered (viewer is known)
-//   artifact.viewer                 { id, kind: "owner" | "guest" | "link", name } (null until ready). "link" = a link
-//                                   visitor (only the link, no grant; id and name null): it receives the room, but
-//                                   room.send does nothing, so hide inputs then (R10)
-//     .canWrite                     true if room.send reaches the room: show inputs (e.g. vote buttons) only then. Link visitors
-//                                   get true while the owner's switch "link visitors may write" is on; each browser is then one
-//                                   `from` ("v:…"), but one vote per phone is best effort (a new browser = a new id). (R11)
-//   artifact.room                   the artifact's shared room, same shape as the bake-off room-client:
-//     .send(obj)                    obj: a JSON object; `type` must not start with "$". The server stamps seq, ts and `from`.
-//                                   A version that declares viewer tools has a read-only room (DoD 6: one viewer's data must
-//                                   not reach another); a send closes the socket (4003).
-//     .onMessage(cb) -> unsubscribe cb({ type: "history", messages }) first (and again after every reconnect or rollback),
-//                                   then every message as the room broadcasts it
-//     .onStatus(cb)  -> unsubscribe cb("connecting" | "connected" | "closed"), called at once with the current status
-//   artifact.tools.call(name, args) Promise<{ ok, result? , error?, message? }>; only tools declared in the manifest work.
-//                                   result = the MCP result ({ content: [{ type: "text", text }], structuredContent? }).
-//                                   Owner tools take no args (pinned in the manifest). error (chunk 3):
-//                                   "declined" (the viewer said no to this page's tools), "not_connected" (the shell shows a
-//                                   connect link), "owner_not_connected" (an owner query whose server the owner has not connected), "consent_required", "not_declared", "args_pinned", "not_read_only",
-//                                   "unknown_tool", "upstream_error", "view_only" (link visitors; R10)
+//   artifact.ready                  Promise resolving once the shell sends init (viewer is known)
+//   artifact.viewer                 { id, kind: "owner" | "guest" | "link", name, canWrite }
+//                                   "link" = link visitor (id and name null). Show write inputs only
+//                                   when canWrite is true (false for view-only link visitors and
+//                                   personal viewer-tool versions, R10/R11/T16).
+//   artifact.room                   shared app room:
+//     .send(obj)                    JSON object whose `type` does not start with "$". Server stamps
+//                                   seq, ts and from. The shell warns and drops read-only sends.
+//                                   A write directly to a read-only socket closes it with 4003.
+//     .onMessage(cb) -> unsub       receives { type: "history", messages } on connect/rollback, then
+//                                   each broadcast message
+//     .onStatus(cb)  -> unsub       "connecting" | "connected" | "closed" (called immediately too)
+//   artifact.tools.call(name, args) Promise<{ ok, result?, error?, message? }> for manifest-declared
+//                                   tools. Owner tools take no client args (pinned in manifest).
+//                                   Errors: declined, not_connected, owner_not_connected,
+//                                   consent_required, not_declared, args_pinned, not_read_only,
+//                                   unknown_tool, upstream_error, view_only.
 //
-// Comment mode: the shell may switch the page into comment mode ("comment.mode"
-// over the port). Then the SDK frames the hovered element and a click picks it instead of acting: it sends the shell
-// { kind: "comment.pick", anchor, rect }, never HTML. anchor = where the comment was made (path, sig, label, pin, …; built by
-// ./anchor.js, shape checked by checkAnchor in src/worker/comments.js), rect = the picked element's box in frame coordinates,
-// only to place the composer. A click on the page background gives an anchor without an element (path ""). Mark an element
-// with data-comment-target to have clicks inside it pick the whole element. Pages need no code for this.
-// (anchor and data-comment-target:, ec-impl)
-// Markers (ec-impl, chunk 2; protocol by the lead): the shell sends
-// { kind: "comment.locate", anchors: [{ id, anchor }] } (the whole set, replacing the previous one; may be empty) while comment mode
-// is on; turning comment mode off drops the set and stops watching the page (markers show only in comment mode). The SDK finds
-// each anchor on the page as it is now (./anchor.js resolveAnchor) and answers { kind: "comment.located", at: [{ id, x, y } |
-// { id, hidden: true }] }, x/y = the marker point in frame viewport coordinates. It answers after every locate, and again when
-// the page changes (DOM mutations, resize, scroll), at most once per animation frame and only when an entry changed.
-// This file is an ES module only for the build: scripts/build.mjs bundles it with ./anchor.js into one classic script.
+// Comment mode:
+// - The shell toggles picking via `comment.mode { on }`. Clicks, text selections and region drags
+//   emit `comment.pick { anchor, rect }` (never raw HTML); `data-comment-target` groups clicks inside
+//   an element onto that container.
+// - While comment mode is on, `comment.locate { anchors }` requests current positions; the SDK replies
+//   with `comment.located { at }` (frame viewport coords) and re-emits at most once per animation
+//   frame when layout or DOM changes move a marker. Turning comment mode off stops all observers.
 //
-// Pages are single-page apps: navigating the frame to another origin is blocked (the shell's CSP frame-src), and a reload or
-// a navigation within the content host loses the SDK connection. Use buttons and keyboard handlers, not <form> submission
-// (the sandbox blocks form submission).
+// Artifacts are single-page apps: frame navigation to other origins is blocked by CSP, same-origin
+// navigation drops the SDK channel, and sandbox blocks <form> submission (use buttons/key handlers).
 import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRegion, pickSelection, regionDragAllowed, resolveSpan, sameRange } from "./anchor.js";
 
 (() => {
@@ -54,7 +44,7 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     else log.push(m);
     msgCbs.forEach((cb) => cb(m));
   };
-  // ---- comment mode: frame the hovered element; a click sends its anchor and box to the shell ----
+  // ---- comment mode: hover outline, click/range/region picks ----
   let picking = false, box = null;
   const frameOf = (el) => {
     if (!box) {
@@ -67,12 +57,9 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     Object.assign(box.style, { left: `${r.left - 2}px`, top: `${r.top - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
     document.documentElement.appendChild(box);
   };
-  // the element a click would pick (the page background is not framed)
   const target = (e) => (e.target instanceof Element && e.target !== document.documentElement && e.target !== document.body ? commentTarget(e.target) : null);
-  // After a pick the frame stays away (the shell's composer is open) until the pointer really moves: Chrome also sends
-  // mousemove without movement (e.g. after layout changes), so a move to the same point does not bring it back. The point
-  // comes from the release too (no mousemove during a region drag); mouse events have whole pixels, hence "under 1 px".
-  // (ec-impl; as in Claude: no frame while the composer is open)
+  // Keep the hover outline hidden after a pick until the pointer moves >= 1 px (ignores synthetic
+  // layout mousemoves and sub-pixel differences between mouse and pointer events, E11).
   let pointer = null, heldAt = null;
   const track = (e) => { pointer = { x: e.clientX, y: e.clientY }; };
   const onMove = (e) => {
@@ -81,7 +68,7 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     heldAt = null;
     if (!drag) frameOf(target(e));
   };
-  // A click picks the element under it, unless a text selection or a region drag just ended there (its pick is made already).
+  // Suppress the trailing click after a text selection or region drag already emitted a pick.
   let swallowClick = false;
   const pickOut = (pick) => {
     if (!pick) return;
@@ -90,14 +77,10 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     heldAt = pointer ?? { x: NaN, y: NaN };
     if (pick.anchor.span) veil(pick.anchor);
   };
-  // After a text-range pick the frame's own selection is hidden, not cleared (as in Claude: while the composer is open the page
-  // shows only the shell's highlight; after Escape the selection is there as before). It shows again on the next press or key
-  // in the frame, when the selection changes, or when the shell's comment.locate no longer asks for the picked anchor (it asks
-  // while it draws the draft's highlight; comment mode off drops the whole set). (ec-impl)
-  let veiled = null, veilStyle = null; // veiled: { range, anchor } of the pick
-  // the id under which the shell locates the pick it is composing (its draft); a saved thread with the same range does not count
-  // (second review L1, 2026-12-08)
-  const DRAFT = "draft:pin";
+  // Hide (do not clear) the native selection while the shell highlights the draft range so Escape
+  // restores the selection. Unveils when comment.locate drops DRAFT, on interaction, or on selectionchange (E12, E16).
+  let veiled = null, veilStyle = null;
+  const DRAFT = "draft:pin"; // reserved draft id shared with src/shell/main.jsx
   const veil = (anchor) => {
     const range = currentRange();
     if (!range) return;
@@ -114,20 +97,20 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     if (!(e.target instanceof Element)) return;
     pickOut(pickAnchor(e.target, e.clientX, e.clientY));
   };
-  const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); }; // the page's own handlers must not act on the pick
-  const hide = (e) => e.stopImmediatePropagation(); // the page's handlers don't get the press; its default (selecting text) may run
+  const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const hide = (e) => e.stopImmediatePropagation(); // stop page handlers while allowing native text selection
 
-  // ---- text ranges (chunk 3, ec-impl): a press that makes or changes a selection picks it on release
+  // ---- text ranges: a press that creates or changes a selection picks it on pointerup ----
   let selAtDown = null;
   const currentRange = () => { const sel = getSelection(); return sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null; };
 
-  // ---- region drags (chunk 3): press on empty space (or with Shift) and drag; the host draws the live box ----
-  let drag = null, boxSent = null, boxQueued = false; // drag: { sx, sy (document coords of the start), x, y (pointer, viewport), target, live }
+  // ---- region drags: press on empty space (or Shift) and drag; shell renders the live box ----
+  let drag = null, boxSent = null, boxQueued = false; // drag: { sx, sy (doc), x, y (viewport), target, live }
   const dragBox = () => {
     const sx = drag.sx - scrollX, sy = drag.sy - scrollY;
     return { rect: { top: Math.min(sy, drag.y), left: Math.min(sx, drag.x), width: Math.abs(drag.x - sx), height: Math.abs(drag.y - sy) }, corner: cornerOf(sx, sy, drag.x, drag.y) };
   };
-  const sendBox = () => { // at most once per frame, only when the box changed
+  const sendBox = () => {
     boxQueued = false;
     if (!drag?.live) return;
     const b = dragBox(), key = JSON.stringify(b);
@@ -137,22 +120,22 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     if (!drag.live) { const { width, height } = dragBox().rect; drag.live = Math.hypot(width, height) > 5; }
     if (drag.live && !boxQueued) { boxQueued = true; requestAnimationFrame(sendBox); }
   };
-  const endDrag = () => { // released or cancelled: the host's live box goes away; returns whether the drag was live
+  const endDrag = () => {
     const live = drag?.live === true;
     drag = null;
     if (boxSent !== null) post({ kind: "comment.box", box: null });
     boxSent = null;
     return live;
   };
-  const cancelDrag = () => { if (drag && endDrag()) swallowClick = true; }; // a cancelled live drag is no click either
+  const cancelDrag = () => { if (drag && endDrag()) swallowClick = true; };
   const onDown = (e) => {
     e.stopImmediatePropagation();
     unveil();
     swallowClick = false;
     selAtDown = currentRange()?.cloneRange() ?? null;
     if (drag || e.pointerType !== "mouse" || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!regionDragAllowed(e.target, e.clientX, e.clientY, e.shiftKey)) return; // on text: the press selects text instead
-    e.preventDefault(); // no text selection, no focus change; Chrome then sends no mousedown either
+    if (!regionDragAllowed(e.target, e.clientX, e.clientY, e.shiftKey)) return; // press on text selects text instead
+    e.preventDefault(); // blocks selection, focus change and mousedown during region drag (E8, E9)
     drag = { sx: e.clientX + scrollX, sy: e.clientY + scrollY, x: e.clientX, y: e.clientY, target: e.target, live: false };
     frameOf(null);
     focus();
@@ -170,13 +153,13 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
       drag.x = e.clientX; drag.y = e.clientY;
       const b = drag.live ? dragBox() : null;
       if (endDrag()) { swallowClick = true; pickOut(pickRegion(b.rect, b.corner)); }
-      return; // a press that never became a box is an ordinary click
+      return; // a press that stayed under the 5 px threshold falls through to onClick
     }
     const range = currentRange();
     if (range && !sameRange(range, selAtDown)) { swallowClick = true; pickOut(pickRangeOnce(range, e.clientX, e.clientY)); }
   };
   const onKey = (e) => { unveil(); if (drag && e.key === "Escape") { block(e); cancelDrag(); } };
-  const onScroll = (e) => { // scrolling the page stretches the box; scrolling a box around the start cancels the drag
+  const onScroll = (e) => { // page scroll stretches the box; scrolling a container around the start cancels it
     if (!drag) return;
     if (e.target instanceof Element && e.target.contains(drag.target)) cancelDrag();
     else moved();
@@ -193,16 +176,15 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     (on ? document.addEventListener : document.removeEventListener).call(document, "selectionchange", onSelectionChange);
     f("blur", cancelDrag);
     document.documentElement.style.cursor = on ? "crosshair" : "";
-    if (!on) { cancelDrag(); swallowClick = false; frameOf(null); locate([]); } // markers live only in comment mode: drop the set, stop watching the page
+    if (!on) { cancelDrag(); swallowClick = false; frameOf(null); locate([]); }
   };
 
-  // ---- markers: where the shell's anchors are now; answered after every locate and whenever the page changes ----
+  // ---- marker tracking: report on every locate and on layout/DOM changes while watching ----
   let anchors = [], lastAt = null, scheduled = false, watching = false;
   const locateAll = () => anchors.map(({ id, anchor }) => {
     const p = markerPoint(anchor);
     if (!p) return { id, hidden: true };
-    const span = anchor.span ? resolveSpan(anchor) : null; // a text-range comment also gets its quote's rects to highlight
-    // a region comment also gets its region's rect, re-found on this page (2026-12-08, as observed in Claude)
+    const span = anchor.span ? resolveSpan(anchor) : null;
     return { id, x: p.x, y: p.y, ...(span ? { span: { mode: span.mode, rects: span.rects } } : {}), ...(p.region ? { region: p.region } : {}) };
   });
   const report = (always) => {
@@ -211,15 +193,13 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     lastAt = key;
     post({ kind: "comment.located", at });
   };
-  const schedule = () => { // at most one answer per animation frame
+  const schedule = () => {
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(() => { scheduled = false; if (watching) report(false); });
   };
   const observer = new MutationObserver(schedule);
-  // layout changes without a DOM change (an image that loads late, a font) move markers too: the page's size changes. The body
-  // is enough (<html> follows it, or has a fixed size while the body still grows). (ec-impl;
-  // as observed in Claude)
+  // Catch layout shifts without DOM mutations (e.g. late images or fonts); body covers fixed-height html too (E14).
   const sizes = new ResizeObserver(schedule);
   const watch = (on) => {
     if (on === watching) return;
@@ -228,15 +208,14 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
       observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
       sizes.observe(document.body ?? document.documentElement);
     } else { observer.disconnect(); sizes.disconnect(); }
-    // a resource that loads late (an image) can move content without changing the body's size (a fixed-height body): loads don't
-    // bubble, so they are caught on the way down, on the document (a load never reaches window) (second review M5, 2026-12-08)
+    // Capture-phase load on document covers late resources inside fixed-height bodies (load does not bubble to window, E17).
     (on ? document.addEventListener : document.removeEventListener).call(document, "load", schedule, true);
     const f = on ? addEventListener : removeEventListener;
-    f("resize", schedule); f("scroll", schedule, true); // capture: scrolling inner containers moves markers too
+    f("resize", schedule); f("scroll", schedule, true); // capture catches scrollable inner containers
   };
   const locate = (list) => {
     if (!Array.isArray(list)) throw new TypeError("comment.locate expects anchors: [{ id, anchor }]");
-    if (veiled && !list.some(({ id, anchor }) => id === DRAFT && anchor && samePick(anchor, veiled.anchor))) unveil(); // the shell no longer shows the pick
+    if (veiled && !list.some(({ id, anchor }) => id === DRAFT && anchor && samePick(anchor, veiled.anchor))) unveil();
     anchors = list.map(({ id, anchor }) => ({ id, anchor }));
     watch(anchors.length > 0);
     if (picking) report(true);
@@ -252,7 +231,7 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
       },
       onMessage(cb) {
         msgCbs.add(cb);
-        if (port) cb({ type: "history", messages: log.slice() }); // late subscribers get the current state first
+        if (port) cb({ type: "history", messages: log.slice() }); // replay current state to late subscribers
         return () => msgCbs.delete(cb);
       },
       onStatus(cb) { statusCbs.add(cb); cb(status); return () => statusCbs.delete(cb); },
@@ -281,5 +260,5 @@ import { commentTarget, cornerOf, markerPoint, pickAnchor, pickRangeOnce, pickRe
     readyResolve(api);
   });
   window.artifact = api;
-  parent.postMessage({ sdk: "hello", v: 1 }, "*"); // carries no data; the shell answers only its own iframe, with a private port
+  parent.postMessage({ sdk: "hello", v: 1 }, "*"); // no sensitive data; shell replies only to its own iframe with a MessagePort
 })();

@@ -1,4 +1,4 @@
-// Codex · 2026-12-14T17:30Z. Offline entry point only. Never bundle into, or bind a port for, the public service.
+// Offline entry point only. Never bundle into, or bind a port for, the public service.
 import { Platform as App, Room as Channel } from "./worker.js";
 
 const tables = {

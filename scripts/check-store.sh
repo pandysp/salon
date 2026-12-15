@@ -1,12 +1,10 @@
 #!/bin/sh
-# Codex · 2026-12-14T17:58Z. Used by the offline transfer, deployment preflight and startup.
 set -eu
 store=${1:?missing workerd data directory}
 policy=${2:?missing store policy}
 fail() { echo "Refusing to start workerd at $store: $1" >&2; exit 1; }
 legacy=${3:-}
-# Hash the same relative file names and bytes on both sides of the transfer. GNU tools run
-# only inside the Linux images. The source is never mounted into a running Salon Worker.
+# Compare relative names and bytes with GNU tools inside the Linux images. Never open the source in a live Worker.
 fingerprint() {
   (cd "$1" && LC_ALL=C bash -eo pipefail -c '
     test -z "$(find . ! -type f ! -type d -print -quit)"

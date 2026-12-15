@@ -1,6 +1,4 @@
-// The companies in the viewer's own Attio workspace, via Attio's
-// MCP server (read-only tool list-records) with the viewer's own connection. No Attio-specific platform code: only this page knows
-// Attio. Shows whose account and workspace answered (whoami), then list-records' text answer as is.
+// Only this page needs to know how Attio formats its workspace and company records.
 const status = document.querySelector('[data-testid="status"]'), raw = document.querySelector('[data-testid="raw"]');
 const MSG = { declined: "No live data: you chose not to share your account with this page.", not_connected: "Connect Attio (link above the page) to see your companies." };
 await window.artifact.ready;

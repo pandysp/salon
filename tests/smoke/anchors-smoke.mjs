@@ -1,14 +1,11 @@
-// Driver for the real-pi smoke run of element comments (spec test plan
-// item 4): plays the owner in Chrome (real shell + SDK) while a real pi session (spawned by hand, with the bridge and the artifacts MCP
-// tools) does pi's part. One phase per call; each waits for pi and records what happened.
-//   vote <name>    the owner clicks the SECOND of two identical "Vote" buttons in comment mode and comments "make this button red"; waits
-//                  for pi's new version and its reply; checks that only the second button turned red and that the thread stays open
-//   edit <name>    the owner comments "make the heading red", then edits it to "make the heading blue": pi gets the thread-changed notice
-//   delete <name>  two plan-first threads; A gets OK (the control), B gets OK and is deleted at once: Bye A appears, Bye B must not
-//   range <name>   the owner selects one sentence of the long paragraph, presses the comment button and comments "shorten this sentence";
-//                  waits for pi's new version and reply; checks that this sentence changed and the others did not, thread stays open
-// Needs tests/smoke/proxy.mjs running with the same TAILNET_TEST_SECRET and the stack's CORE_* variables; NODE_TLS_REJECT_UNAUTHORIZED=0.
-// Writes ${EVIDENCE}/anchors-smoke.log, anchors-smoke-<phase>.json and screenshots.
+// Manual end-to-end driver for element, text-range and thread-menu comments with a live pi session.
+// Plays the owner in Chrome (real shell + SDK) one phase per call, waiting for pi and recording results:
+//   vote <name>    click the second of two identical "Vote" buttons and ask pi to make it red
+//   range <name>   select one sentence of a paragraph and ask pi to shorten only that sentence
+//   edit <name>    comment "make the heading red", wait for pi, then edit it to "make the heading blue"
+//   delete <name>  two plan-first threads; confirm A (control) and confirm+delete B while pi works on A
+// Requires tests/smoke/proxy.mjs running with the same TAILNET_TEST_SECRET and CORE_* env vars, plus
+// NODE_TLS_REJECT_UNAUTHORIZED=0. Writes logs, JSON and screenshots under ${EVIDENCE}.
 import fs from "node:fs";
 import { chromium } from "@playwright/test";
 import { APP, ownerApi, ownerContext, frame, EVIDENCE, openComments } from "../support/env.mjs";
@@ -94,7 +91,6 @@ try {
     await p.screenshot({ path: `${EVIDENCE}/anchors-smoke-range-after.png` });
     fs.writeFileSync(`${EVIDENCE}/anchors-smoke-range.json`, JSON.stringify({ artifact: name, sentence, before, after, othersKept: others.every((s) => after.includes(s)), ...r, thread: await thread(p, id) }, null, 2) + "\n");
   } else if (phase === "edit") {
-    // the thread menu's Edit reaches pi as a "thread changed" notice (2026-12-08): red first, then the comment edited to blue
     const p = await ownerPage(), F = frame(p), v0 = await version(p);
     const color = () => F.locator("h1").evaluate((h) => getComputedStyle(h).color);
     await p.screenshot({ path: `${EVIDENCE}/anchors-smoke-edit-before.png` });
@@ -112,7 +108,7 @@ try {
     await p.waitForFunction((v) => Number(document.querySelector('[data-testid="artifact-version"]').textContent.slice(1)) > v, v1, { timeout: 8 * MIN });
     await p.waitForTimeout(1500);
     log(`after the edit: v${await version(p)}, heading color ${await color()}, replies ${JSON.stringify(await th.getByTestId("thread-reply").allTextContents())}`);
-    await openComments(p); // open, not toggled: the 2026-12-08 run's toggle closed the panel, so its screenshot shows only the page
+    await openComments(p); // keep the panel open for the screenshot rather than toggling it closed
     await p.screenshot({ path: `${EVIDENCE}/anchors-smoke-edit-after.png` });
     fs.writeFileSync(`${EVIDENCE}/anchors-smoke-edit.json`, JSON.stringify({ artifact: name, color: await color(), version: await version(p), thread: await thread(p, id) }, null, 2) + "\n");
   } else if (phase === "delete") {

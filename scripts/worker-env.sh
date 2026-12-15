@@ -1,5 +1,5 @@
 #!/bin/sh
-# 2026-12-14T17:34Z Codex 01a27488. Translate Docker-style literal values to workerd's dotenv format.
+# Translate Docker-style literal values to workerd's dotenv format.
 # The files are read as data. Never source them, put values in argv or echo them on errors.
 set -eu
 umask 077

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Codex · 2026-12-14T17:48Z. Rehearse on a copy. Stop the app before the final transfer.
+# Rehearse on a copy. Stop the app before the final transfer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "salon migration: $*" >&2; exit 1; }

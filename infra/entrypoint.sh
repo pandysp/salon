@@ -1,5 +1,5 @@
 #!/bin/sh
-# 2026-12-14T17:28Z Codex 01a27488. Tailscale terminates TLS and preserves Host for both origins.
+# Tailscale terminates TLS and preserves Host for both origins.
 set -eu
 umask 077
 TS="tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock"
@@ -15,7 +15,7 @@ sh /check-store.sh /app/.workerd "$policy"
 vars=/run/salon/workerd.env
 sh /worker-env.sh /run/config/worker.env /run/config/mcp.json /run/secrets/token-key "$vars"
 
-# 2026-12-14T17:32Z Codex 01a27488. Cap'n Proto uses --directory-path for the same store as --data-dir.
+# Cap'n Proto uses --directory-path for the same store as --data-dir.
 case "${GATEWAY_LOOKUP:-}" in
   "") ;;
   fixtures) gateway=$(awk '$2 ~ /[.]localtest[.]me$/ && $1 ~ /^[0-9.]+$/ {print $1; exit}' /etc/hosts) ;;
