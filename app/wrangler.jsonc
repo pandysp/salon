@@ -1,9 +1,10 @@
 // worker.js is built by `npm run build` (scripts/build.mjs).
-// Codex · 2026-12-14T17:41:00Z. Startup loads Worker bindings through workerd --env-file.
+// 2026-12-14T17:28Z Codex 01a27488. Bindings come from workerd --env-file. Transcription requires redirect: "error".
 {
   "name": "artifacts-platform",
   "main": "worker.js",
   "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["fetch_redirect_error"],
   "durable_objects": { "bindings": [{ "name": "PLATFORM", "class_name": "Platform" }, { "name": "ROOM", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Platform", "Room"] }]
 }

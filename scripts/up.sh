@@ -1,5 +1,5 @@
 #!/bin/bash
-# Codex · 2026-12-14T17:41:00Z. scripts/up.sh [local|prod]. Preserve both ingress identities and any existing Serve paths.
+# 2026-12-14T17:29Z Codex 01a27488. scripts/up.sh [local|prod]. Preserve both ingress identities and any existing Serve paths.
 source "$(dirname "$0")/stack.sh"
 fail() { echo "[$APP] $1" >&2; exit 1; }
 volumes=$(docker volume ls --format '{{.Name}}')
@@ -81,7 +81,7 @@ if [ "$policy" = fresh ]; then docker exec "$APP" touch /app/.workerd/.salon-boo
 bootstrap=0
 if [ "$policy" != migrated ] && docker exec "$APP" test -f /app/.workerd/.salon-bootstrap; then bootstrap=1; fi
 pending=0
-# Only a new node needs a Funnel mapping. An established node can have additional routes.
+# Only a new node needs a Funnel mapping. An established node can have additional media routes.
 if ! has_container "$CONTENT"; then
   docker create --name "$CONTENT" --hostname "$CONTENT" "${opts[@]}" -e ROLE=content \
     -v "$CONTENT-ts:/var/lib/tailscale" "$IMAGE" >/dev/null

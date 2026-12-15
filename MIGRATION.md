@@ -1,4 +1,4 @@
-<!-- Codex · 2026-12-14T18:20Z -->
+
 # Move an existing Salon to workerd
 
 Use this once for a **single-node Docker installation** of Salon on celld 0.6.3, Linux arm64.

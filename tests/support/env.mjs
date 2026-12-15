@@ -16,13 +16,14 @@ export const stackRunning = () => { try { return execFileSync("docker", ["inspec
 export const stackRestarts = () => (stackRunning() ? execFileSync("docker", ["inspect", "-f", "{{.RestartCount}}", STACK_NAME], { encoding: "utf8" }).trim() : "no running container (native workerd)");
 export const CANARY_PORT = PROXY_PORT + 4; // port layout: scripts/local-env.sh
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-// Codex · 2026-12-14T17:41:00Z. Use the same path for durability and encryption checks.
+// 2026-12-14T17:26Z Codex 01a27488. Same store for size, encryption and durability checks.
 export const storePath = (container = stackRunning()) => container ? "/app/.workerd" : path.resolve(ROOT, process.env.CORE_NATIVE_DATA_DIR ?? "app/.workerd");
 // the stack's config as scripts/local-env.sh renders it for this CORE_PROXY_PORT (the one renderer; it writes .run/local-<port>.env
 // and .mcp.json and prints nothing else on stdout).
 const [envFile, mcpFile] = execFileSync("bash", ["-c", ". scripts/local-env.sh && echo $LOCAL_ENV && echo $MCP_CONFIG"],
   { cwd: ROOT, encoding: "utf8", env: { ...process.env, CORE_PROXY_PORT: String(PROXY_PORT) } }).trim().split("\n");
-const CONFIG = Object.fromEntries(fs.readFileSync(path.join(ROOT, envFile), "utf8").split("\n")
+// exported for the dictation tests' fake AssemblyAI key
+export const CONFIG = Object.fromEntries(fs.readFileSync(path.join(ROOT, envFile), "utf8").split("\n")
   .filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 export const MCP_SERVERS = JSON.parse(fs.readFileSync(path.join(ROOT, mcpFile), "utf8"));
 export const APP = process.env.CORE_APP_ORIGIN ?? CONFIG.APP_ORIGIN;          // single source: infra/local.env
@@ -35,6 +36,9 @@ export const EVIDENCE = process.env.CORE_EVIDENCE_DIR ?? path.join(ROOT, ".run/e
 fs.mkdirSync(EVIDENCE, { recursive: true });
 
 export const tailnet = () => ({ "x-test-tailnet": process.env.TAILNET_TEST_SECRET });
+// Codex · 2026-12-14T18:01Z. These are the headers our test proxy adds on public requests. When workerd refuses an upload
+// early (413) can come back from the proxy as a 502 (DECISIONS X13). Moved here from review.spec's B1
+export const funnelHeaders = () => { const h = new URL(APP).host; return { host: h, "x-forwarded-host": h, "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1", "tailscale-funnel-request": "?1" }; };
 export const uniq = (p) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 export const note = (file, data) => fs.writeFileSync(path.join(EVIDENCE, file), typeof data === "string" ? data : JSON.stringify(data, null, 2) + "\n");
 

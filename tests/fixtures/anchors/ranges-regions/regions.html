@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- chunk 3. Region capture fixture: boxes dragged with the mouse
+     (on empty space, or with Shift over text) and boxes the host draws. Cases: #anchor-cases (in <head>). -->
+<html><head><meta charset="utf-8"><title>regions</title>
+<style>body{margin:0;font:16px/20px Arial,sans-serif} main{padding:16px;width:900px} p{margin:6px 0}
+.cards{display:flex;gap:16px;padding:12px;background:#eee} .card{width:200px;padding:12px;background:#fff} button{width:80px;height:28px}
+ul{background:#f5f5f5;padding:8px 24px} .tile{width:300px;height:60px;padding:6px;background:#ddd;margin:8px 0}
+figure{margin:8px 0;padding:8px;background:#f0f0f0;width:260px} .spacer{height:900px} #late{padding:8px;background:#eef}</style>
+<script type="application/json" id="anchor-cases">
+{ "drags": [
+    { "name": "around-both-cards", "how": "mouse", "from": { "at": ".cards", "fx": 0.003, "fy": 0.02 }, "to": { "at": ".cards", "fx": 0.995, "fy": 0.98 } },
+    { "name": "inside-one-card", "how": "mouse", "from": { "at": ".card:nth-of-type(2)", "fx": 0.02, "fy": 0.4 }, "to": { "at": ".card:nth-of-type(2)", "fx": 0.98, "fy": 0.98 } },
+    { "name": "up-left-drag", "how": "mouse", "from": { "at": ".cards", "fx": 0.6, "fy": 0.98 }, "to": { "at": ".cards", "fx": 0.003, "fy": 0.02 } },
+    { "name": "shift-drag-over-text", "how": "mouse", "shift": true, "from": { "at": "#para", "fx": 0.02, "fy": 0.1 }, "to": { "at": "#para", "fx": 0.6, "fy": 0.9 } },
+    { "name": "drag-on-text-selects-instead", "how": "mouse", "from": { "at": "#para", "fx": 0.02, "fy": 0.5 }, "to": { "at": "#para", "fx": 0.4, "fy": 0.5 } },
+    { "name": "list-items", "how": "mouse", "from": { "at": "ul", "fx": 0.9, "fy": 0.02 }, "to": { "at": "ul", "fx": 0.01, "fy": 0.7 } },
+    { "name": "comment-target-tile", "how": "mouse", "from": { "at": "#tile", "fx": 0.9, "fy": 0.1 }, "to": { "at": "#tile", "fx": 0.98, "fy": 0.9 } },
+    { "name": "figure", "how": "mouse", "from": { "at": "figure", "fx": 0.98, "fy": 0.02 }, "to": { "at": "figure", "fx": 0.02, "fy": 0.98 } },
+    { "name": "too-small", "how": "mouse", "from": { "at": ".cards", "fx": 0.9, "fy": 0.05 }, "to": { "at": ".cards", "fx": 0.9, "fy": 0.05 }, "by": [8, 8] },
+    { "name": "press-without-moving-is-a-click", "how": "mouse", "from": { "at": ".cards", "fx": 0.9, "fy": 0.05 }, "to": { "at": ".cards", "fx": 0.9, "fy": 0.05 }, "by": [1, 1] },
+    { "name": "escape-cancels", "how": "mouse", "esc": true, "from": { "at": ".cards", "fx": 0.003, "fy": 0.02 }, "to": { "at": ".cards", "fx": 0.995, "fy": 0.98 } },
+    { "name": "host-box-cards", "how": "host", "corner": "se", "from": { "at": ".cards", "fx": 0, "fy": 0 }, "to": { "at": ".cards", "fx": 1, "fy": 1 } },
+    { "name": "host-box-mostly-outside-page", "how": "host", "corner": "nw", "from": { "at": "main", "fx": 0, "fy": 0 }, "to": { "at": "main", "fx": 0, "fy": 0 }, "box": [-600, -600, 700, 700] },
+    { "name": "long-heading-place-cut", "how": "mouse", "from": { "at": "#longsec", "fx": 0.995, "fy": 0.55 }, "to": { "at": "#longsec", "fx": 0.003, "fy": 0.99 } },
+    { "name": "scrolled-page", "how": "mouse", "scroll": "#late", "from": { "at": "#late", "fx": 0.01, "fy": 0.05 }, "to": { "at": "#late", "fx": 0.99, "fy": 0.95 } }
+  ]
+}
+</script>
+</head>
+<body><main>
+<h1>Regions</h1>
+<div class="cards"><div class="card"><h3>Option</h3><p>Same description</p><button>Vote</button></div><div class="card"><h3>Option</h3><p>Same description</p><button>Vote</button></div></div>
+<p id="para">A paragraph of plain text that a drag would normally select, unless Shift is held down while dragging.</p>
+<ul><li>First item</li><li>Second item</li><li>Third item</li></ul>
+<div class="tile" id="tile" data-comment-target><b>Tile</b> <i>marked as a comment target</i></div>
+<figure><img alt="Chart" width="80" height="40" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figcaption>Figure caption</figcaption></figure>
+<section id="longsec"><h2 id="lh">LONGHEADING</h2><p>First paragraph under the long heading.</p><p>Second paragraph under the long heading.</p></section>
+<div class="spacer"></div>
+<div id="late"><p>Late paragraph one.</p><p>Late paragraph two.</p></div>
+</main>
+<script>document.getElementById("lh").textContent = "Overlong heading " + Array.from({ length: 40 }, (_, i) => "part" + String(i).padStart(2, "0")).join(" ").slice(0, 160);</script>
+</body></html>

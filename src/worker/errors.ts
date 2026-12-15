@@ -1,5 +1,8 @@
-// Codex · 2026-12-14T17:35:50Z. Workerd RPC preserves a DOMException's name and message but drops custom properties.
-// Expose only explicitly named refusals, including those relayed through multiple Durable Objects.
+// UserError on its own, import-free, so modules the tests load in Node (transcribers.ts) can throw
+// it; platform.ts re-exports it, so every other import stays as it was.
+// Codex 01a274f1 · 2026-12-14T17:27:03Z. Workerd RPC drops custom Error properties (including status and cause)
+// but preserves a DOMException's name and message, even across Room -> Platform -> Worker. Only this named
+// refusal may expose its message. Never infer a status from a provider's error, its text or a plain object.
 export class UserError extends DOMException {
   readonly status: number;
   constructor(status: number, message: string) {

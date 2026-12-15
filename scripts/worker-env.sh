@@ -1,5 +1,5 @@
 #!/bin/sh
-# Codex · 2026-12-14T17:41:00Z. Translate Docker-style literal values to workerd's dotenv format.
+# 2026-12-14T17:34Z Codex 01a27488. Translate Docker-style literal values to workerd's dotenv format.
 # The files are read as data. Never source them, put values in argv or echo them on errors.
 set -eu
 umask 077
@@ -22,14 +22,14 @@ awk '
     if (length(v)) present[k]=1
   }
   { sub(/\r$/, "") }
-  FILENAME==ARGV[1] && /^(APP_ORIGIN|CONTENT_ORIGIN|OWNER_LOGINS|OWNER_NAME|AGENT_TOKEN)=/ {
+  FILENAME==ARGV[1] && /^(APP_ORIGIN|CONTENT_ORIGIN|OWNER_LOGINS|OWNER_NAME|AGENT_TOKEN|(TRANSCRIBE|ASSEMBLYAI_)[A-Z_]*)=/ {
     i=index($0, "="); binding(substr($0,1,i-1),substr($0,i+1))
   }
   FILENAME==ARGV[2] { mcp=mcp $0 }
   FILENAME==ARGV[3] { token=token $0 }
   END {
     binding("MCP_SERVERS", mcp); binding("TOKEN_KEY", token)
-    n=split("APP_ORIGIN CONTENT_ORIGIN OWNER_LOGINS AGENT_TOKEN MCP_SERVERS TOKEN_KEY", required, " ")
+    n=split("APP_ORIGIN CONTENT_ORIGIN OWNER_LOGINS AGENT_TOKEN TRANSCRIBER MCP_SERVERS TOKEN_KEY", required, " ")
     for (i=1;i<=n;i++) if (!(required[i] in present)) { print "missing " required[i] > "/dev/stderr"; exit 1 }
   }
 ' "$cfg" "$mcp" "$token" > "$vars"

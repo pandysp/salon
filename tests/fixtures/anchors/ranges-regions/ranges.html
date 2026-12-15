@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- chunk 3. Text-range capture fixture: selections by real mouse drags
+     and selections the host asks about (made by other means). Cases: #anchor-cases (in <head>, so it is not page text). -->
+<html><head><meta charset="utf-8"><title>ranges</title>
+<style>body{margin:0;font:16px/20px Arial,sans-serif} main{padding:16px;width:760px} p{margin:6px 0}
+.tile{display:inline-block;width:300px;padding:6px;background:#eee}</style>
+<script type="application/json" id="anchor-cases">
+{ "selections": [
+    { "name": "word-in-paragraph", "how": "drag", "in": "#p1", "start": 6, "end": 15 },
+    { "name": "across-bold", "how": "drag", "in": "#p2", "start": 4, "end": 22 },
+    { "name": "across-two-paragraphs", "how": "drag", "in": "#pair", "from": "#pa", "start": 10, "to": "#pb", "end": 9 },
+    { "name": "inside-comment-target", "how": "drag", "in": "#tile", "start": 7, "end": 18 },
+    { "name": "under-section-heading", "how": "drag", "in": "#s1p", "start": 0, "end": 12 },
+    { "name": "multibyte", "how": "drag", "in": "#mb", "start": 0, "end": 12 },
+    { "name": "host-asks-word", "how": "host", "in": "#p1", "start": 16, "end": 20 },
+    { "name": "host-asks-exactly-512-bytes", "how": "host", "in": "#long", "start": 0, "end": 512 },
+    { "name": "host-asks-513-bytes", "how": "host", "in": "#long", "start": 0, "end": 513 },
+    { "name": "host-asks-multibyte-512-bytes", "how": "host", "in": "#mblong", "start": 0, "end": 257 },
+    { "name": "host-asks-multibyte-513-bytes", "how": "host", "in": "#mblong", "start": 0, "end": 258 },
+    { "name": "host-asks-whitespace-only", "how": "host", "in": "#p1", "start": 5, "end": 6 }
+  ]
+}
+</script>
+</head>
+<body><main>
+<h1>Ranges</h1>
+<p id="p1">Alpha paragraph with enough text to fingerprint and a second paragraph mention later on.</p>
+<p id="p2">The <b>bold words</b> sit inside a sentence that keeps going.</p>
+<div id="pair"><p id="pa">First of a pair of paragraphs for crossing.</p><p id="pb">Second of the pair, also long enough.</p></div>
+<div class="tile" id="tile" data-comment-target><b>Tile A</b> <i>with inner text that is long</i></div>
+<section aria-label="Notes"><h2>Notes heading</h2><p id="s1p">Notes text below its own heading.</p></section>
+<p id="mb">Λόγος 😀 émoji text ✓ end</p>
+<p id="long">LONG</p>
+<p id="mblong">MBLONG</p>
+</main>
+<script>
+document.getElementById("long").textContent = Array.from({ length: 80 }, (_, i) => `word${String(i).padStart(2, "0")}`).join(" ");
+document.getElementById("mblong").textContent = "Ä".repeat(255) + " tail of the paragraph";
+</script>
+</body></html>

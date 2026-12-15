@@ -1,0 +1,1 @@
+{ "title": "Tool frame", "tools": [ { "name": "uptime", "server": "studio", "binding": "owner", "access": "read", "args": {} } ] }

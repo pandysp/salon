@@ -1,0 +1,191 @@
+{
+ "_written": "2026-12-07T18:25+01:00, moved to anchor-spec 2026-12-07T19:05: re-anchoring cases. Each case: a page before (the comment is made by clicking `click`) and a page after (a republish); the saved anchor is the recorded anchor made on `before`; expected.json says where the marker is expected on `after` (data-v, `doc` = at the saved document point, or null = no marker). Pages are <body> contents; `style` is added to base_style. (salon fields removed 2026-12-07: no deviation, the owner's decision) E5 cases (hidden element found by search, uncommentable copy itself/inside parent) added 2026-12-07 from ec-impl's e5-cases.json. Two invalid-path cases (a path the SDK cuts at 1000 chars inside a step) added 2026-12-07. wording updated 2026-12-11.",
+ "base_style": "body{margin:0;font:16px/20px Arial,sans-serif} p{margin:4px 0} button{width:80px;height:28px}",
+ "cases": [
+  {
+   "name": "unchanged-long-text",
+   "before": "<main><div><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>",
+   "click": "[data-v=b]",
+   "after": "<main><div><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "wrapper-breaks-path-long-text",
+   "before": "<main><p data-v=\"i\">Intro</p><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></main>",
+   "click": "[data-v=b]",
+   "after": "<main><p data-v=\"i\">Intro</p><div><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "wrapper-breaks-path-short-text",
+   "before": "<main><div><h2>Option</h2><button data-v=\"v1\">Vote</button></div><div><h2>Option</h2><button data-v=\"v2\">Vote</button></div></main>",
+   "click": "[data-v=v2]",
+   "after": "<main><p>New intro</p><section><div><h2>Option</h2><button data-v=\"v1\">Vote</button></div><div><h2>Option</h2><button data-v=\"v2\">Vote</button></div></section></main>"
+  },
+  {
+   "name": "wrapper-breaks-path-short-text-scrolling-page",
+   "style": "main{min-height:3000px}",
+   "before": "<main><div><h2>Option</h2><button data-v=\"v1\">Vote</button></div><div><h2>Option</h2><button data-v=\"v2\">Vote</button></div></main>",
+   "click": "[data-v=v2]",
+   "after": "<main><p>New intro</p><section><div><h2>Option</h2><button data-v=\"v1\">Vote</button></div><div><h2>Option</h2><button data-v=\"v2\">Vote</button></div></section></main>"
+  },
+  {
+   "name": "reorder-path-hits-similar-sibling",
+   "before": "<main><div><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>",
+   "click": "[data-v=b]",
+   "after": "<main><div><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "moved-to-other-container-path-hits-similar",
+   "before": "<main><div><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div><div><p data-v=\"o\">Other box</p></div></main>",
+   "click": "[data-v=b]",
+   "after": "<main><div><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p></div><div><p data-v=\"o\">Other box</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "text-edited-in-place",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p><p data-v=\"y\">Staff costs stayed flat across all teams this year</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north regions</p><p data-v=\"y\">Staff costs stayed flat across all teams this year</p></main>"
+  },
+  {
+   "name": "text-edited-and-moved",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p><p data-v=\"y\">Staff costs stayed flat across all teams this year</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><h2>Results</h2><div><p data-v=\"y\">Staff costs stayed flat across all teams this year</p><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north regions</p></div></main>"
+  },
+  {
+   "name": "text-rewritten-in-place",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p><p data-v=\"y\">Staff costs stayed flat across all teams this year</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><p data-v=\"x\">Completely different words now stand in this first paragraph</p><p data-v=\"y\">Staff costs stayed flat across all teams this year</p></main>"
+  },
+  {
+   "name": "two-exact-copies-path-broken",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><h2>Copy</h2><div><p data-v=\"x1\">Quarterly revenue grew by twelve percent in the north region</p><p data-v=\"x2\">Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "exact-path-hit-with-exact-copy-elsewhere",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p><div><p data-v=\"x2\">Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "short-text-tag-changed",
+   "before": "<main><div><button data-v=\"v\">Vote</button></div></main>",
+   "click": "[data-v=v]",
+   "after": "<main><div><a href=\"#v\" data-v=\"v\">Vote</a></div></main>"
+  },
+  {
+   "name": "short-text-identical-cards-swapped",
+   "before": "<main><div data-v=\"k1\"><h2>Option</h2><button data-v=\"v1\">Vote</button></div><div data-v=\"k2\"><h2>Option</h2><button data-v=\"v2\">Vote</button></div></main>",
+   "click": "[data-v=v2]",
+   "after": "<main><div data-v=\"k2\"><h2>Option</h2><button data-v=\"v2\">Vote</button></div><div data-v=\"k1\"><h2>Option</h2><button data-v=\"v1\">Vote</button></div></main>"
+  },
+  {
+   "name": "id-path-text-edited",
+   "before": "<main><p id=\"bravo\" data-v=\"b\">Bravo paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p></main>",
+   "click": "[data-v=b]",
+   "after": "<main><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p id=\"bravo\" data-v=\"b\">Bravo paragraph with enough text to fingerprint!!</p></main>"
+  },
+  {
+   "name": "id-path-text-rewritten-copy-elsewhere",
+   "before": "<main><p id=\"bravo\" data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></main>",
+   "click": "[data-v=b]",
+   "after": "<main><p id=\"bravo\" data-v=\"b\">Totally new words that share nothing with before</p><div><p data-v=\"b2\">Bravo paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "id-head-guard-exact-match-outside",
+   "before": "<main><div id=\"box\"><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>",
+   "click": "[data-v=b]",
+   "after": "<main><div id=\"box\"><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p></div><div><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "comment-target-id-text-replaced",
+   "before": "<main><div id=\"tile\" data-comment-target data-v=\"t\"><b>Tile A</b> <i>with some inner text</i></div></main>",
+   "click": "[data-v=t] i",
+   "after": "<main><p>Before the tile</p><div id=\"tile\" data-comment-target data-v=\"t\"><b>Renamed</b> <i>entirely different inner words</i></div></main>"
+  },
+  {
+   "name": "duplicate-id-picks-first-match",
+   "before": "<main><p id=\"dup\" data-v=\"d1\">First paragraph sharing an id with another</p><p id=\"dup\" data-v=\"d2\">Second paragraph sharing an id with another</p></main>",
+   "click": "[data-v=d2]",
+   "after": "<main><p id=\"dup\" data-v=\"d1\">First paragraph sharing an id with another</p><p id=\"dup\" data-v=\"d2\">Second paragraph sharing an id with another</p></main>"
+  },
+  {
+   "name": "path-resolves-to-hidden-element-scrolling-page",
+   "style": "main{min-height:3000px}",
+   "before": "<main><div><button data-v=\"v\">Vote</button></div></main>",
+   "click": "[data-v=v]",
+   "after": "<main><div><button data-v=\"v\" style=\"display:none\">Vote</button></div></main>"
+  },
+  {
+   "name": "path-broken-long-text-scrolling-page",
+   "style": "main{min-height:3000px}",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><h2>New</h2><div><p data-v=\"y\">Completely different words now stand in this paragraph</p></div></main>"
+  },
+  {
+   "name": "sibling-exact-and-exact-elsewhere",
+   "before": "<main><div><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div><div><p data-v=\"o\">Other box</p></div></main>",
+   "click": "[data-v=b]",
+   "after": "<main><div><p data-v=\"c\">Charlie paragraph with enough text to fingerprint</p><p data-v=\"a\">Alpha paragraph with enough text to fingerprint</p><p data-v=\"b\">Bravo paragraph with enough text to fingerprint</p></div><div><p data-v=\"o\">Other box</p><p data-v=\"b2\">Bravo paragraph with enough text to fingerprint</p></div></main>"
+  },
+  {
+   "name": "path-hit-far-exact-elsewhere",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><p data-v=\"r\">Completely different words now stand in this first paragraph</p><div><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "element-hidden-after",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><p data-v=\"x\" style=\"display:none\">Quarterly revenue grew by twelve percent in the north region</p></main>"
+  },
+  {
+   "name": "e5-found-by-search-display-none-scrolling-page",
+   "reading": "a found element that is not shown gets no saved-point fallback",
+   "style": "main{min-height:3000px}",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><div><p data-v=\"x\" style=\"display:none\">Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "e5-found-by-search-visibility-hidden-scrolling-page",
+   "reading": "a found element that is not shown gets no saved-point fallback",
+   "style": "main{min-height:3000px}",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><div><p data-v=\"x\" style=\"visibility:hidden\">Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "e5-copy-is-itself-uncommentable",
+   "reading": "inside [data-uncommentable] includes the element itself",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><div><p data-v=\"x\" data-uncommentable>Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "e5-copy-inside-uncommentable-parent",
+   "reading": "inside [data-uncommentable] includes the element itself (control: an uncommentable parent, both readings agree)",
+   "before": "<main><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></main>",
+   "click": "[data-v=x]",
+   "after": "<main><div data-uncommentable><p data-v=\"x\">Quarterly revenue grew by twelve percent in the north region</p></div></main>"
+  },
+  {
+   "name": "e5-invalid-path-cut-at-1000-same-page",
+   "click": "[data-v=x]",
+   "before": "<main><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8><p data-v=\"x\">Deep paragraph with enough text to fingerprint</p></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0></main>",
+   "after": "<main><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8><p data-v=\"x\">Deep paragraph with enough text to fingerprint</p></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0></main>",
+   "style": "main{min-height:3000px}"
+  },
+  {
+   "name": "e5-invalid-path-cut-at-1000-changed-page",
+   "click": "[data-v=x]",
+   "before": "<main><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8><p data-v=\"x\">Deep paragraph with enough text to fingerprint</p></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0></main>",
+   "after": "<main><p>Inserted first</p><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7><x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8><p data-v=\"x\">Deep paragraph with enough text to fingerprint</p></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-8></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-7></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-6></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-5></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-4></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-3></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-2></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-1></x-long-custom-element-name-long-custom-element-name-long-custom-element-name-long-custom-element-name-level-0></main>",
+   "style": "main{min-height:3000px}"
+  }
+ ]
+}

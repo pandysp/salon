@@ -100,13 +100,13 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .comments textarea { min-height: 72px; resize: vertical; }
 .comments > button { align-self: flex-end; }
 /* comment threads */
-.comments .thread { display: flex; flex-direction: column; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
-.comments .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-.comments .badge { padding: 0 6px; border-radius: 8px; background: var(--line-soft); color: var(--muted); }
-.comments .badge.done { background: #e5f2e8; color: var(--ok); }
+:is(.comments, .thread-card) .thread { display: flex; flex-direction: column; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
+:is(.comments, .thread-card) .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+:is(.comments, .thread-card) .badge { padding: 0 6px; border-radius: 8px; background: var(--line-soft); color: var(--muted); }
+:is(.comments, .thread-card) .badge.done { background: #e5f2e8; color: var(--ok); }
 /* comment states: pi is working on a thread; resolved ones fold away */
-.comments .working { margin: 2px 0 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.comments .working .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+:is(.comments, .thread-card) .working { margin: 2px 0 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+:is(.comments, .thread-card) .working .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
 /* comments filter menu: Show resolved moved here from a toggle under the list */
 .comments .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -117,8 +117,8 @@ input, textarea, select { padding: 7px 10px; border: 1px solid var(--line); bord
 .comments .menu button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; background: transparent; color: var(--text); border: 0; border-radius: 6px; font-weight: 400; font-size: 13px; text-align: left; }
 .comments .menu button:hover { background: var(--line-soft); }
 .comments .menu .tick { width: 14px; color: var(--accent); }
-.comments .resolved .thread { opacity: .7; }
-.comments .reply { margin: 4px 0 0 8px; padding-left: 8px; border-left: 2px solid var(--line); }
+:is(.comments, .thread-card) .thread[data-resolved="true"] { opacity: .7; } /* one list since review finding 4 */
+:is(.comments, .thread-card) .reply { display: flex; align-items: baseline; gap: 6px; margin: 0 0 0 8px; padding-left: 8px; border-left: 2px solid var(--line); } /* row with its age: ec-shell 2026-12-07 */
 button.small { padding: 1px 7px; font-size: 11px; border-radius: 6px; }
 @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
 @keyframes drop { from { transform: translateY(-4px); opacity: 0; } }
@@ -141,8 +141,113 @@ button.small { padding: 1px 7px; font-size: 11px; border-radius: 6px; }
 .toggle[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; }
 .stage[data-comment-mode] .frame { outline: 2px solid #2563eb; outline-offset: -2px; }
 .pin { position: absolute; z-index: 4; width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(31,30,28,.18); }
-.pin blockquote { margin: 0; padding: 2px 0 2px 10px; border-left: 3px solid #2563eb; color: var(--muted); font-size: 13px; max-height: 4.5em; overflow: hidden; }
-.pin textarea { min-height: 64px; resize: vertical; }
+.pin .pin-location { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* Claude-like location line, e.g. Option › button "Vote" */
+.pin textarea { min-height: 64px; resize: none; border: 0; padding: 2px 0; background: transparent; }
+.pin textarea:focus, .pin textarea:focus-visible { outline: none; } /* like Claude's field: no border; an orange ring read like an error (lead, 2026-12-08) */
 .pin .row { display: flex; gap: 8px; align-items: center; }
 .pin .check { display: flex; gap: 6px; align-items: center; margin: 0; white-space: nowrap; }
-.comments [data-testid="comment"] { white-space: pre-wrap; }
+:is(.comments, .thread-card) [data-testid="comment"] { white-space: pre-wrap; }
+/* comments like Claude's (for lead 99633fab): author + age, @pi chip, collapsed replies with a reply box,
+   resolve per thread and Resolve all; markers on the page in comment mode (the layer has the frame's box) */
+.frame-wrap { flex: 1; display: flex; min-width: 0; position: relative; }
+.markers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.marker { position: absolute; pointer-events: auto; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; transform: translateY(-100%); transform-origin: 0 100%;
+  border: 2px solid #fff; border-radius: 50% 50% 50% 0; background: #7c5cd6; color: #fff; font-size: 10px; font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / .25); transition: transform .12s; }
+.marker:hover { background: #6a4bc4; transform: translateY(-100%) scale(1.1); }
+.marker[data-highlight] { background: #2563eb; transform: translateY(-100%) scale(1.2); box-shadow: 0 0 0 3px rgb(37 99 235 / .35), 0 2px 8px rgb(0 0 0 / .25); }
+.comments .head h2 { white-space: nowrap; }
+.comments .head > .ghost.small { color: var(--muted); font-size: 12px; }
+.comments .head > .ghost.small:not(:disabled):hover { color: var(--text); }
+:is(.comments, .thread-card) .thread { cursor: pointer; margin: 0 -8px; padding: 8px 8px 10px; border-radius: 8px; }
+:is(.comments, .thread-card) .thread:hover { background: var(--bg); }
+:is(.comments, .thread-card) .thread[data-highlight] { background: #eef3fe; box-shadow: inset 2px 0 0 #2563eb; }
+:is(.comments, .thread-card) .by { display: flex; align-items: center; gap: 6px; }
+:is(.comments, .thread-card) .by .avatar { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #7c5cd6; color: #fff; font-size: 9px; font-weight: 600; }
+:is(.comments, .thread-card) .by .avatar[data-from="agent"] { background: var(--accent); }
+:is(.comments, .thread-card) .by time, :is(.comments, .thread-card) .reply time { color: var(--muted); font-size: 11px; }
+:is(.comments, .thread-card) .by .icon { padding: 2px 4px; color: var(--muted); display: flex; }
+:is(.comments, .thread-card) .by .icon:hover { color: var(--ok); }
+:is(.comments, .thread-card) [data-testid="comment"] { margin: 0; }
+:is(.comments, .thread-card) .chip { color: #2563eb; font-weight: 500; }
+button.link { padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 500; }
+button.link:hover { background: none; color: var(--text); text-decoration: underline; }
+:is(.comments, .thread-card) .replies { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; cursor: default; }
+:is(.comments, .thread-card) .reply p { margin: 0; flex: 1; white-space: pre-wrap; }
+:is(.comments, .thread-card) .reply-box { display: flex; gap: 6px; align-items: flex-end; margin-left: 8px; }
+:is(.comments, .thread-card) .reply-box textarea { flex: 1; min-height: 32px; font-size: 13px; padding: 5px 8px; }
+.comments .head { position: sticky; top: -14px; z-index: 2; margin: -14px 0 0; padding: 14px 0 6px; background: var(--surface); } /* header stays while the threads scroll (ec-shell) */
+:is(.comments, .thread-card) .reply .chip { font-size: 11px; }
+:is(.comments, .thread-card) .reply-agent { display: flex; gap: 6px; align-items: center; margin: 0 0 0 8px; font-size: 12px; } /* replies to pi (ec-shell, 2026-12-07) */
+/* text-range and region comments (chunk 3): the quote in the composer, the live/picked region box,
+   the highlight over a found quote (Claude's exact drawing not observed: kept simple) */
+.pin .pin-quote { margin: 0; padding: 2px 0 2px 8px; border-left: 3px solid #c9c5bc; color: var(--text); font-size: 13px; max-height: 4.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.region-box { position: absolute; border: 1.5px dashed #d4a017; pointer-events: none; } /* dashed amber, as in Claude */
+.region-box::before { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #d4a017; transform: translate(-50%, -50%); } /* the drag's start corner */
+.region-box[data-corner^="n"]::before { top: 0; } .region-box[data-corner^="s"]::before { top: 100%; }
+.region-box[data-corner$="w"]::before { left: 0; } .region-box[data-corner$="e"]::before { left: 100%; }
+.region-box.saved::before { display: none; } /* a saved region: no start dot (as in Claude) */
+.marker.draft { display: grid; pointer-events: none; background: #4b5563; box-shadow: 0 0 0 3px rgb(37 99 235 / .5), 0 2px 8px rgb(0 0 0 / .25); }
+.span-highlight { position: absolute; pointer-events: auto; cursor: pointer; background: rgb(242 201 76 / .35); border-bottom: 2px solid #f2c94c; mix-blend-mode: multiply; }
+.span-highlight[data-highlight] { background: rgb(242 201 76 / .6); }
+/* small round after chunk 3: the range being written is highlighted like a saved one; the composer
+   sends with a round arrow, as in Claude */
+.span-highlight.draft { pointer-events: none; cursor: default; }
+.pin .send { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--text); }
+.pin .send:hover { background: var(--line-soft); }
+/* composer details like Claude's range composer: the quote bar is muted grey (the yellow
+   stays on the page), the card gets a thin blue frame while its field has focus, the plain send arrow is grey while the field is empty */
+.pin:focus-within { border-color: #2563eb; }
+.pin:has(textarea:placeholder-shown) .send { color: #c9c5bc; }
+/* saved regions, region labels and marker previews (observed in Claude) */
+.pin .pin-region-label { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* small and muted like Claude's, not bold (2026-12-08) */
+:is(.comments, .thread-card) .thread-location { margin: 0; color: var(--muted); font-size: 11px; }
+.marker-preview { position: absolute; z-index: 4; width: 240px; padding: 10px 12px; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .14); font-size: 13px; }
+.marker-preview .by { display: flex; align-items: center; gap: 6px; }
+.marker-preview .avatar { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #7c5cd6; color: #fff; font-size: 9px; font-weight: 600; }
+.marker-preview time { color: var(--muted); font-size: 11px; }
+.marker-preview p { margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* the open thread as a card at its marker (as in Claude): the panel's thread row inside a popover */
+.thread-card { position: absolute; z-index: 5; width: 320px; max-height: 70%; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(31,30,28,.18); font-size: 13px; }
+.thread-card ul { list-style: none; margin: 0; padding: 0; }
+.thread-card .thread, .thread-card .thread[data-highlight], .thread-card .thread:hover { cursor: default; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.thread-card .reply-agent { margin: 6px 0 0; }
+.thread-card .card-header { color: var(--muted); font-size: 12px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-card .card-header .pin-quote { margin: 0; padding: 0 0 0 8px; border-left: 3px solid #c9c5bc; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-card .card-menu { position: relative; }
+.thread-card .card-menu .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; min-width: 140px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .12); }
+.thread-card .card-menu .menu button { width: 100%; padding: 6px 8px; background: transparent; color: var(--text); border: 0; border-radius: 6px; font-weight: 400; font-size: 13px; text-align: left; }
+.thread-card .card-menu .menu button:hover { background: var(--line-soft); }
+.thread-card .reply-box, .edit-box { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; } /* the Edit field is framed like the composer (2026-12-08) */
+.thread-card .reply-box:focus-within, .edit-box:focus-within { border-color: #2563eb; }
+.thread-card .reply-box textarea, .edit-box textarea { border: 0; padding: 2px 0; resize: none; background: transparent; }
+.thread-card .reply-box textarea:focus, .thread-card .reply-box textarea:focus-visible, .edit-box textarea:focus, .edit-box textarea:focus-visible { outline: none; }
+.thread-card .reply-box .send { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--text); }
+.thread-card .reply-box:has(textarea:placeholder-shown) .send { color: #c9c5bc; }
+
+/* dictation (2026-12-08): the microphone left of the send arrow, as in Claude; red while recording (2026-12-11). In the card the reply field is laid
+   out like the composer: the field, then one row with "Send to agent", the microphone and the arrow, inside the frame */
+.mic { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--muted); flex: none; }
+.mic:hover { background: var(--line-soft); color: var(--text); }
+.mic[aria-pressed="true"] { color: #b3261e; background: rgb(179 38 30 / .1); }
+/* while AssemblyAI transcribes the clip */
+.mic:disabled { opacity: .5; cursor: progress; }
+.mic-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.thread-card .reply-box { flex-direction: column; align-items: stretch; gap: 4px; margin-left: 0; }
+.thread-card .reply-box .row { display: flex; align-items: center; gap: 6px; }
+.thread-card .reply-box .reply-agent { margin: 0; }
+
+/* the thread menu (2026-12-08, Claude parity): Edit, Move pin, Delete thread */
+.menu .danger, button.danger { color: #b3261e; }
+button.small.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+.edited { color: var(--muted); font-size: 11px; }
+.edit-box { display: flex; flex-direction: column; gap: 6px; }
+.edit-box textarea { font-size: 13px; }
+.edit-box .row, .confirm { display: flex; align-items: center; gap: 6px; }
+.confirm { padding: 6px 8px; border-radius: 8px; background: #fdecea; font-size: 12px; }
+.move-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 6px 12px; border-radius: 999px; background: var(--text); color: #fff; font-size: 13px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgb(0 0 0 / .2); }
+.move-bar button { color: #fff; }
+.move-bar button:hover { background: rgb(255 255 255 / .15); }
+:is(.comments, .thread-card) .by .card-menu > button { padding: 2px 6px; color: var(--muted); }
+.card-menu { position: relative; }
+.comments .card-menu .menu { right: 0; top: calc(100% + 4px); }

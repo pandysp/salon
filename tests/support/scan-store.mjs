@@ -1,4 +1,4 @@
-// Codex · 2026-12-14T17:31:25Z. Scan the same workerd store as the size and durability tests.
+// Codex 01a274f1 · 2026-12-14T17:31:25Z. Scan the same workerd store as the size and durability tests.
 import { execFileSync } from "node:child_process";
 import { STACK_NAME, stackRunning, storePath } from "./env.mjs";
 

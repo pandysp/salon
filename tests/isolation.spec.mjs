@@ -78,7 +78,8 @@ test("DoD 3: the adversarial artifact cannot escape; nothing reaches the canary;
     await openComments(g.page); // shell restyle: panel collapsed by default
     await g.page.getByTestId("comment-input").fill("a real comment from the shell");
     await g.page.getByTestId("comment-send").click();
-    await expect(owner.getByTestId("comment")).toHaveText([`${guestId} a real comment from the shell`]);
+    await expect(owner.getByTestId("comment")).toHaveText(["a real comment from the shell"]);
+    await expect(owner.getByTestId("thread-author")).toHaveText(["Mallory"]); // author by name, above the words
 
     // the content host's headers
     const asFrame = { headers: { "sec-fetch-dest": "iframe" } }; // as the shell's frame loads it (review F8: otherwise a 403)

@@ -1,4 +1,4 @@
-// Codex · 2026-12-14T17:41:00Z. Test-only stand-in for Tailscale Serve/Funnel in front of workerd (production: the
+// 2026-12-14T17:26Z Codex 01a27488. TEST-ONLY stand-in for tailscale serve/Funnel in front of workerd. Never part of the production path (production: the
 // containers' tailscaled, see infra/). It copies what tailscale v1.104.7 ipn/ipnlocal/serve.go does:
 //  - terminates TLS (test cert, tests/support/tls.mjs), then proxies plain http to workerd, like tailscale serve
 //  - keeps Host, sets X-Forwarded-Host / -Proto / -For (addProxyForwardedHeaders)

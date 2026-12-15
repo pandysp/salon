@@ -4,9 +4,9 @@ import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { startTailnetProxy } from "./tailnet-proxy.mjs";
-import { PROXY_PORT, UPSTREAM_PORT, TAILNET_PORT, OWNER_LOGIN, APP, CONTENT, ROOT, EVIDENCE, MCP_SERVERS } from "./env.mjs";
+import { PROXY_PORT, UPSTREAM_PORT, TAILNET_PORT, OWNER_LOGIN, APP, CONTENT, ROOT, EVIDENCE, MCP_SERVERS, STACK_NAME, stackRunning, storePath } from "./env.mjs";
 
 // the test MCP servers of this stack's MCP config (the ones on
 // servers named studio and items: the Studio stand-in and the OAuth items server). Their call logs go to the run evidence dir.
@@ -38,7 +38,25 @@ async function startMcpFixtures() {
   return kids;
 }
 
+// 2026-12-14T17:26Z Codex 01a27488. Keep the existing size bound across repeated test runs on a persistent volume.
+const MAX_STACK_DATA_MB = 500;
+function refuseGrownStack() {
+  const maxMb = MAX_STACK_DATA_MB;
+  const container = stackRunning();
+  const dir = storePath(container);
+  const [cmd, args] = container ? ["docker", ["exec", STACK_NAME, "du", "-sk", dir]] : ["du", ["-sk", dir]];
+  const kb = Number(execFileSync(cmd, args, { encoding: "utf8" }).split(/\s/)[0]);
+  if (!Number.isFinite(kb)) throw new Error(`could not measure the stack's data (${dir})`);
+  if (kb / 1024 > maxMb) {
+    const next = container ? "use a fresh CORE_STACK_NAME and unused port range" : "use a fresh CORE_NATIVE_DATA_DIR";
+    throw new Error(`the stack's data at ${dir} is ${Math.round(kb / 1024)} MB, over ${maxMb} MB. For a clean test run, ${next}.`);
+  }
+}
+
 export default async function globalSetup() {
+  // No stack for the anchors project alone: NO_STACK=1 npx playwright test --project anchors
+  if (process.env.NO_STACK === "1") return;
+  refuseGrownStack();
   // the local hosts are public DNS names (same site, like production); never send the tailnet marker or cookies elsewhere
   for (const o of [APP, CONTENT]) {
     const h = new URL(o).hostname, a = await dns.lookup(h, { all: true }).catch((e) => [{ address: String(e) }]);

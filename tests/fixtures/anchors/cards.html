@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Anchor fixture 1: identical cards, an unlabelled SVG star
+     below them, paragraphs that differ only in one word, ids and data-id, data-comment-target, long texts. a wrapper holding headings that do not title it, a 250-character heading (labels over 200 chars). Cases: #anchor-cases (in <head>, so it is not page text). -->
+<html><head><meta charset="utf-8"><title>cards</title>
+<style>body{margin:0;font:16px/20px Arial,sans-serif} .cards{display:flex;gap:16px} .card{width:200px;padding:8px;border:1px solid #888}
+button{width:80px;height:28px} p{margin:4px 0} .tile{display:inline-block;width:120px;height:40px;background:#eee;margin:2px}</style>
+<script type="application/json" id="anchor-cases">
+{ "clicks": [
+    { "at": ".card:nth-of-type(1) button", "fx": 0.5, "fy": 0.5 },
+    { "at": ".card:nth-of-type(2) .lbl", "fx": 0.4, "fy": 0.5 },
+    { "at": "svg path", "fx": 0.5, "fy": 0.6 },
+    { "at": "#bravo", "fx": 0.1, "fy": 0.5 },
+    { "at": "#tile-a i", "fx": 0.5, "fy": 0.5 },
+    { "at": "[data-id=t-b] b", "fx": 0.5, "fy": 0.5 },
+    { "at": "#tiles .tile:nth-of-type(3) b", "fx": 0.5, "fy": 0.5 },
+    { "at": ".deep", "fx": 0.5, "fy": 0.5 }
+  ],
+  "pairs": [["#tiles > div:nth-of-type(6)", "#tiles > div:nth-of-type(6) > b"], ["#alpha", "#bravo"], ["#bravo", "#bravo"], [".card:nth-of-type(1) p", ".card:nth-of-type(2) p"], [".card:nth-of-type(1)", ".card:nth-of-type(2)"], ["#paras p", "#bravo"]],
+  "views": ["", "#/settings/profile", "#tiles", "#comment-123", "#a=b", "#%E2%9C%93route", "#%zz", "#top"]
+}
+</script>
+</head>
+<body><main>
+<div><p>Intro text</p></div>
+<div class="cards"><div class="card"><h2>Option</h2><p>Same description</p><button>Vote</button></div><div class="card"><h2>Option</h2><p>Same description</p><button><span class="lbl">Vote</span></button></div></div>
+<div><svg width="40" height="40" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.5 2 7.5L12 17l-6.5 4 2-7.5L2 9h7z"/></svg></div>
+<div id="paras"><p>Charlie paragraph with enough text to fingerprint</p><p id="alpha">Alpha paragraph with enough text to fingerprint</p><p id="bravo">Bravo paragraph with enough text to fingerprint</p><p>Short</p><p>Exactly8</p><p>  spaced     out   text   here  </p></div>
+<section id="tiles"><h3>Tiles</h3>
+  <div class="tile" data-comment-target id="tile-a"><b>Tile A</b> <i>with inner text that is long</i></div>
+  <div class="tile" data-comment-target data-id="t-b"><b>Tile B</b> <i>with inner text that is long</i></div>
+  <div class="tile" data-comment-target><b>Tile C</b> <i>no id at all on this one</i></div>
+  <div class="tile" data-id="dup"><b>Dup one</b></div><div class="tile" data-id="dup"><b>Dup two</b></div>
+  <div class="tile" id="9bad"><b>Digit id</b></div><div class="tile" id="x.y"><b>Dotted id</b></div>
+  <div class="tile" id="this-id-is-much-longer-than-thirty-two-chars"><b>Long id</b></div>
+  <div data-comment-target style="width:0;height:0;overflow:hidden"><span class="tile" id="in-zero">In zero box</span></div>
+</section>
+<article><h2>A very long heading that goes on and on so that the place part alone takes up most of the label budget of the comment</h2>
+  <p>Λόγος with multibyte text: «quotes» and "double quotes" and emoji 😀😀😀 that pushes the label over its byte budget for sure</p>
+  <p id="long">LONGTEXT</p>
+</article>
+<p>"Quoted" start of a paragraph</p>
+<div><h3>Minor before</h3></div>
+<div class="wrap"><div><h2>Inner strong</h2><p>Under the first strong heading</p></div><div><h2>Second strong</h2></div></div>
+<div><div><div><div><div><div><div><div><div><div><div><span class="deep">Deep inside eleven divs</span></div></div></div></div></div></div></div></div></div></div></div>
+<section><h2 id="overlong">Overlong heading part01 part02 part03 part04 part05 part06 part07 part08 part09 part10 part11 part12 part13 part14 part15 part16 part17 part18 part19 part20 part21 part22 part23 part24 part25 part26 part27 part28 part29 part30 part31 part32 part33 pa</h2><p>Paragraph under the overlong heading</p><button>Act</button></section>
+</main>
+<script>document.getElementById("long").textContent = Array.from({ length: 800 }, (_, i) => `word${i} `).join("");</script>
+</body></html>

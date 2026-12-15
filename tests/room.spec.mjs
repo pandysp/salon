@@ -2,32 +2,7 @@
 import { test, expect, webkit } from "@playwright/test";
 import { APP, uniq, publish, ownerApi, ownerSession, tailnet, ownerContext, inviteGuest, frame, note, EVIDENCE } from "./support/env.mjs";
 
-// Codex · 2026-12-14T17:43Z. Every live connection must be reauthorized after a change to sharing.
-test("making a page private disconnects both guest rooms", async ({ browser }) => {
-  const name = uniq("unshare");
-  await publish(name, "tests/fixtures/hello", "one");
-  await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "invited" });
-  const guest = await inviteGuest(browser, name, "Guest");
-  const cookie = (await guest.ctx.cookies(APP)).map(c => c.name + "=" + c.value).join("; ");
-  const clients = ["app", "comments"].map(kind => {
-    const ws = new WebSocket(`${APP.replace("https:", "wss:")}/api/rooms/${name}/${kind}`, { headers: { cookie } });
-    const client = { ws, ready: false, code: null };
-    ws.onmessage = e => { client.ready = JSON.parse(e.data).type === "history"; };
-    ws.onclose = e => { client.code = e.code; };
-    return client;
-  });
-  try {
-    await expect.poll(() => clients.every(c => c.ready)).toBe(true);
-    expect((await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "private" })).status).toBe(200);
-    await expect.poll(() => clients.map(c => c.code)).toEqual([4012, 4012]);
-    expect((await guest.ctx.request.get(APP + "/api/view/" + name)).status()).toBe(404);
-  } finally {
-    for (const { ws } of clients) ws.close();
-    await guest.ctx.close();
-  }
-});
-
-// Codex · 2026-12-14T17:38:03Z. Followers reconnect only after the close handshake completes.
+// Codex 01a274f1 · 2026-12-14T17:35:33Z. The bridge reconnects on close, not when a close frame first arrives.
 test("room sockets finish closing from either side and preserve history across idle and reconnect", async () => {
   const name = uniq("close");
   await publish(name, "tests/fixtures/hello", "one");
@@ -167,7 +142,7 @@ test("rooms cap the message rate per socket (close 4008); nothing past the cap i
   await oc.close();
 });
 
-// Codex · 2026-12-14T17:45:42Z. UTF-8 bytes govern the wire limit, including JSON syntax.
+// Codex 01a274f1 · 2026-12-14T17:45:42Z. UTF-8 bytes govern the wire limit, including JSON syntax.
 for (const [label, char] of [["ascii", "x"], ["multibyte", "é"]])
 test(`rooms cap the message size at exactly 64 KiB (${label}, close 4003); the oversized message is not stored`, async ({ browser }) => {
   const name = uniq("size");

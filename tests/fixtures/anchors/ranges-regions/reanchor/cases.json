@@ -1,0 +1,186 @@
+{
+ "_written": "2026-12-07T22:05+01:00, chunk 3: re-anchoring cases for text ranges and regions. Each case: a page before (where the comment is made) and a page after (a republish). range: the text [start, end) of `in` is selected and the host asks for it; region: a real mouse drag from `from` to `to` (element fractions). expected.json records the expected anchor on `before`, and on `after` which element it re-found (data-v) and, for ranges, the span result. Pages are <body> contents; `style` is added to base_style. wording updated 2026-12-11.",
+ "base_style": "body{margin:0;font:16px/20px Arial,sans-serif} main{padding:16px;width:760px} p{margin:6px 0} .box{padding:12px;background:#eee} .card{padding:8px;margin:4px;background:#fff}",
+ "cases": [
+  {
+   "name": "range-unchanged",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><h2>Notes</h2><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and a second paragraph later.</p></main>",
+   "after": "<main><h2>Notes</h2><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and a second paragraph later.</p></main>"
+  },
+  {
+   "name": "range-words-inserted-before",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><p data-v=\"p\">Alpha new paragraph with enough text to fingerprint and nothing else to say.</p></main>"
+  },
+  {
+   "name": "range-two-occurrences-nearer-after",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 19,
+   "end": 24,
+   "before": "<main><p data-v=\"p\">One two three four apple five six seven eight nine ten eleven twelve.</p></main>",
+   "after": "<main><p data-v=\"p\">apple One two three four xx five six apple seven eight nine ten eleven twelve.</p></main>"
+  },
+  {
+   "name": "range-two-occurrences-tie",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 10,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">abcd xyzw apple and some more words to make it long enough.</p></main>",
+   "after": "<main><p data-v=\"p\">abcd applexyzw apple and some more words to make it long enough.</p></main>"
+  },
+  {
+   "name": "range-quote-removed",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><p data-v=\"p\">Alpha section with enough text to fingerprint and nothing else to say.</p></main>"
+  },
+  {
+   "name": "range-element-moved",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><h2>New</h2><div><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></div></main>"
+  },
+  {
+   "name": "range-element-gone",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><h2>New</h2><div><p data-v=\"q\">Completely different words in a new paragraph here.</p></div></main>"
+  },
+  {
+   "name": "range-element-rewritten-quote-kept",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><p data-v=\"p\">Totally rewritten paragraph now, sharing almost nothing.</p></main>"
+  },
+  {
+   "name": "range-across-bold",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 4,
+   "end": 22,
+   "before": "<main><p data-v=\"p\">The <b>bold words</b> sit inside a sentence that keeps going.</p></main>",
+   "after": "<main><p data-v=\"p\">The <b>bold words</b> sit inside a sentence that keeps going.</p></main>"
+  },
+  {
+   "name": "range-across-paragraphs",
+   "kind": "range",
+   "in": "[data-v=d]",
+   "start": 10,
+   "end": 50,
+   "before": "<main><div data-v=\"d\"><p>First of a pair of paragraphs for crossing.</p><p>Second of the pair, also long enough.</p></div></main>",
+   "after": "<main><div data-v=\"d\"><p>First of a pair of paragraphs for crossing.</p><p>Second of the pair, also long enough.</p></div></main>"
+  },
+  {
+   "name": "range-element-hidden",
+   "kind": "range",
+   "in": "[data-v=p]",
+   "start": 6,
+   "end": 15,
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><p data-v=\"p\" style=\"display:none\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>"
+  },
+  {
+   "name": "region-unchanged",
+   "kind": "region",
+   "from": {
+    "at": "[data-v=box]",
+    "fx": 0.01,
+    "fy": 0.02
+   },
+   "to": {
+    "at": "[data-v=box]",
+    "fx": 0.6,
+    "fy": 0.98
+   },
+   "before": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\"><div class=\"card\">One card</div><div class=\"card\">Two card</div><div class=\"card\">Three card</div></div></main>",
+   "after": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\"><div class=\"card\">One card</div><div class=\"card\">Two card</div><div class=\"card\">Three card</div></div></main>"
+  },
+  {
+   "name": "region-child-inserted",
+   "kind": "region",
+   "from": {
+    "at": "[data-v=box]",
+    "fx": 0.01,
+    "fy": 0.02
+   },
+   "to": {
+    "at": "[data-v=box]",
+    "fx": 0.6,
+    "fy": 0.98
+   },
+   "before": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\"><div class=\"card\">One card</div><div class=\"card\">Two card</div><div class=\"card\">Three card</div></div></main>",
+   "after": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\"><div class=\"card\">Zero card</div><div class=\"card\">One card</div><div class=\"card\">Two card</div><div class=\"card\">Three card</div></div></main>"
+  },
+  {
+   "name": "region-container-moved",
+   "kind": "region",
+   "from": {
+    "at": "[data-v=box]",
+    "fx": 0.01,
+    "fy": 0.02
+   },
+   "to": {
+    "at": "[data-v=box]",
+    "fx": 0.6,
+    "fy": 0.98
+   },
+   "before": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\"><div class=\"card\">One card</div><div class=\"card\">Two card</div><div class=\"card\">Three card</div></div></main>",
+   "after": "<main><h2>Cards</h2><section><div class=\"box\" data-v=\"box\"><div class=\"card\">One card</div><div class=\"card\">Two card</div><div class=\"card\">Three card</div></div></section></main>"
+  },
+  {
+   "name": "region-on-paragraph-moved",
+   "kind": "region",
+   "shift": true,
+   "from": {
+    "at": "[data-v=p]",
+    "fx": 0.02,
+    "fy": 0.1
+   },
+   "to": {
+    "at": "[data-v=p]",
+    "fx": 0.5,
+    "fy": 0.9
+   },
+   "before": "<main><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></main>",
+   "after": "<main><h2>New</h2><div><p data-v=\"p\">Alpha paragraph with enough text to fingerprint and nothing else to say.</p></div></main>"
+  },
+  {
+   "name": "region-container-hidden",
+   "kind": "region",
+   "from": {
+    "at": "[data-v=box]",
+    "fx": 0.01,
+    "fy": 0.02
+   },
+   "to": {
+    "at": "[data-v=box]",
+    "fx": 0.6,
+    "fy": 0.98
+   },
+   "before": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\"><div class=\"card\">One card</div><div class=\"card\">Two card</div></div></main>",
+   "after": "<main><h2>Cards</h2><div class=\"box\" data-v=\"box\" style=\"display:none\"><div class=\"card\">One card</div><div class=\"card\">Two card</div></div></main>"
+  }
+ ]
+}

@@ -16,13 +16,16 @@
 //   client -> server: any JSON object whose `type` does not start with "$" (the room stores and rebroadcasts it)
 //   server -> client on connect and after a rollback: { type: "history", messages: [<stored message>, ...] } (oldest first)
 //   server -> all clients, per msg: <the client's object> + { seq, ts, from }   (all three server-stamped)
-//   server closes every socket with 4012 "version changed" when the artifact gets a new version (versionChanged)
+//   server closes every socket with 4012 "version changed" when the artifact gets a new version (versionChanged())
+//   (Platform calls it on the app room for a new version, rollback, approval and the link-write switch, and on both rooms for a
+//   sharing change, so each reconnecting socket is decided again; the comments room since review 2 H1)
 //  - comments rooms: the Worker passes the kind in x-room-kind (kept in the socket
 //    session). There every message must pass checkComment() (comments.js), and pi's socket (from "agent") never sees the
-//    raw log: it gets { type: "history", messages: agentItems(...) } on connect and after every append (the gate).
-import { UserError } from "./errors.ts"; // Codex · 2026-12-14T17:36:27Z
+//    raw log: it gets { type: "history", messages: agentItems(...) } on connect and after every append (the gate). People's sockets
+//    get the log without deleted threads (peopleView; review 3 M6).
 import { DurableObject } from "cloudflare:workers";
-import { checkComment, agentItems } from "./comments.js";
+import { UserError } from "./errors.ts"; // preserve room-full through both RPC hops, Codex 01a274f1 · 2026-12-14T17:27:03Z
+import { checkComment, agentItems, peopleView } from "./comments.js";
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const RATE_WINDOW_MS = 10_000, RATE_MAX = 100; // per socket
@@ -33,8 +36,10 @@ const utf8 = (s) => new TextEncoder().encode(s).length;
 const full = (msg) => new UserError(409, msg);
 
 export class Room extends DurableObject {
-  // Keep the room awake while connected. With hibernation, a close can stall until idle and delay reauthorization.
-  #peers = new Map(); // WebSocket -> { from, kind, rate? }
+  // Codex 01a274f1 · 2026-12-14T17:34:31Z. With workerd 1.20261211.1, a hibernatable socket can leave
+  // Node waiting for TCP close until the room idles. That delays reauthorization and bridge replay.
+  // Normal accept() keeps a connected room awake and finishes the handshake promptly.
+  #peers = new Map(); // WebSocket -> { from, kind, rate? }. No user state survives a disconnect here.
   constructor(ctx, env) {
     super(ctx, env);
     const sql = ctx.storage.sql;
@@ -72,7 +77,7 @@ export class Room extends DurableObject {
     let msg;
     try {
       if (typeof message !== "string") throw new Error("binary frame");
-      // Codex · 2026-12-14T17:46Z. Reject large frames before allocating their UTF-8 bytes.
+      // Reject obviously oversized frames before allocating their UTF-8 bytes. Codex 01a274f1 · 2026-12-14T17:46:06Z
       if (message.length > MAX_MESSAGE_BYTES || utf8(message) > MAX_MESSAGE_BYTES) throw new Error("message too large");
       const now = Date.now(), r = session.rate;
       if (!r || now - r.start > RATE_WINDOW_MS) session.rate = { start: now, n: 1 };
@@ -82,6 +87,7 @@ export class Room extends DurableObject {
       if (typeof msg.type === "string" && msg.type.startsWith("$")) throw new Error("$-types are reserved for the platform");
       const { kind, from } = session;
       if (kind === "comments") msg = checkComment(from, msg, this.history());
+      if (msg === null) return; // a no-op (a repeat resolve): nothing stored, the socket stays open
     } catch (e) {
       // The WebSocket close reason limit counts UTF-8 bytes, including text from a rejected frame.
       const reason = "invalid message: " + e.message;
@@ -111,14 +117,15 @@ export class Room extends DurableObject {
   // the one place that decides what a socket's history frame holds: pi (from "agent") in a comments room gets only its gated view
   #historyFor({ from, kind }) {
     const all = this.history();
-    return JSON.stringify({ type: "history", messages: kind === "comments" && from === "agent" ? agentItems(all) : all });
+    // comments rooms: pi gets its gate, people the log without deleted threads (review 3 M6)
+    return JSON.stringify({ type: "history", messages: kind !== "comments" ? all : from === "agent" ? agentItems(all) : peopleView(all) });
   }
   #broadcast(text) { for (const peer of this.#peers.keys()) if (peer.readyState === WebSocket.OPEN) peer.send(text); }
 
   // ---- platform RPC (called by the Worker / Platform object, never reachable by clients) ----
   seq() { return this.ctx.storage.sql.exec("SELECT COALESCE(MAX(seq), 0) AS s FROM msgs").one().s; }
   // comments rooms only: pi's MCP tools (reply_comment, resolve_comment, get_comments) go through the same rules and gate
-  postComment(from, msg) { return this.#append({ from, kind: "comments" }, checkComment(from, msg, this.history())); }
+  postComment(from, msg) { const m = checkComment(from, msg, this.history()); return m === null ? null : this.#append({ from, kind: "comments" }, m); } // null: a no-op
   agentView() { return agentItems(this.history()); }
   // the Worker decides each reconnecting socket's `from` again for the version its viewer now sees (DoD 6, T16)
   versionChanged() { for (const ws of this.#peers.keys()) this.#close(ws, 4012, "version changed"); }

@@ -1,4 +1,6 @@
-// Codex · 2026-12-14T17:41:00Z. Check migration guards and already-issued sessions and links.
+// DoD 1, local half: scripts/up.sh, down.sh, status.sh are idempotent and
+// data survives down.sh && up.sh (local container stack). Runs last (project "ops"): it restarts the stack.
+// 2026-12-14T17:37Z Codex 01a27488. Check migration guards and already-issued sessions and links.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,6 +36,19 @@ test("Funnel checks both root proxies and preserves separate content handlers", 
     delete handlers["/"];
     expect(verify()).toBe(1);
   }
+});
+
+// Codex · 2026-12-14T18:00Z. Only the active service may opt into the host gateway.
+test("local transcription can be the sole production gateway client", async ({}, info) => {
+  const env = info.outputPath("origins.env"), mcp = info.outputPath("mcp.json"), out = info.outputPath("runtime.template");
+  fs.writeFileSync(mcp, "{}");
+  const gateway = service => {
+    fs.writeFileSync(env, "TRANSCRIBER=" + service + "\nTRANSCRIBE_BASE_URL=http://host.docker.internal:9000/v1\n");
+    return execFileSync(process.execPath, ["scripts/workerd-config.mjs", "prod", env, mcp, out], { cwd: ROOT, encoding: "utf8" }).trim();
+  };
+  expect(gateway("none")).toBe("");
+  expect(gateway("openai-compatible")).toBe("host.docker.internal");
+  expect(fs.readFileSync(out, "utf8")).toContain("HOST_GATEWAY_CIDR");
 });
 
 test("workerd refuses an unverified, empty or malformed replacement store", async ({}, info) => {

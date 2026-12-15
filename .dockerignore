@@ -3,6 +3,6 @@
 !app/wrangler.jsonc
 !app/worker.js
 !infra/entrypoint.sh
-# Codex · 2026-12-14T17:41:00Z. Explicit allowlist for the startup checks, never the state or credentials.
+# 2026-12-14T17:27Z Codex 01a27488. Explicit allowlist, never copy stores, config or credentials.
 !scripts/check-store.sh
 !scripts/worker-env.sh

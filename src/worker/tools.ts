@@ -3,7 +3,8 @@
 //  - The MCP servers (and every host the platform may contact for them) come from the owner's config (env MCP_SERVERS, a JSON
 //    file mounted by scripts/up.sh), never from a manifest: a manifest only names a server.
 //  - The allowlist is that config: each server's own origin plus its declared OAuth origins. `gatewayFetch` is the only fetch
-//    the MCP SDK gets (transport + OAuth discovery/registration/token); anything else is refused before a socket opens. Codex · 2026-12-14T17:36:27Z
+//    the MCP SDK gets (transport + OAuth discovery/registration/token); anything else is refused before a socket opens.
+//    The same rule applies in production and with local fixture egress. Codex 01a274f1 · 2026-12-14T17:36:13Z
 //  - Redirects are never followed automatically (redirect: "manual"): a 3xx to another host cannot slip past the allowlist.
 //  - Tokens are stored AES-256-GCM encrypted (key from TOKEN_KEY, read from a secret file outside the data volume), with the
 //    row's (subject, server) as additional data so a ciphertext cannot be moved to another row.
@@ -47,7 +48,6 @@ export function gatewayFetch(server: ServerConfig, denied: (origin: string) => v
 // One answer from a configured server (MCP or OAuth) is read up to MAX_RESPONSE_BYTES, then the read fails, so a broken or hostile
 // server cannot fill the platform's memory: a 500 MB answer had Docker kill the container (pre-Funnel review P2).
 // The error reaches the caller like any upstream failure (upstream_error, or 502 in the OAuth steps).
-// The cap bounds what the SDK reads. It cannot guarantee that the upstream stops transmitting.
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 20_000;
 function capped(res: Response, origin: string) {

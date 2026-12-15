@@ -3,13 +3,13 @@
 // not copied. Part 2: one test per guard that the review's attacks do not reach (needed for its negative control).
 // The proof that each fix is what makes its test pass: tests/negative-controls.sh (one control per guard).
 import { test, expect } from "@playwright/test";
-import { APP, CONTENT, STACK_NAME, storePath, stackRunning, stackRestarts, uniq, publish, ownerApi, agentApi, ownerSession, ownerContext, inviteGuest, authenticator, tailnet, frame, note, EVIDENCE, openShare, openComments } from "./support/env.mjs";
+import { APP, CONTENT, STACK_NAME, storePath, UPSTREAM_PORT, OWNER_LOGIN, funnelHeaders, stackRunning, stackRestarts, uniq, publish, ownerApi, agentApi, ownerSession, ownerContext, inviteGuest, authenticator, tailnet, frame, note, EVIDENCE, openShare, openComments } from "./support/env.mjs";
 import path from "node:path";
 import { mcpClient } from "./support/pi-harness.mjs";
-import https from "node:https"; // B1 (pre-Funnel review): raw Content-Length vs chunked bodies
+import http from "node:http"; // B1 (pre-Funnel review): raw Content-Length vs chunked bodies; straight to workerd's port since 2026-12-08
 import { execFileSync } from "node:child_process";
 
-// Codex · 2026-12-14T17:35:05Z. Check both Platform and Room RPC.
+// Codex 01a274f1 · 2026-12-14T17:26:38Z. Exercise refusals on the real Platform and Room RPC boundaries.
 test("RPC refusals keep their HTTP status or MCP tool error, including the original message", async () => {
   const name = uniq("refusal");
   expect.soft(await ownerApi(`/api/artifacts/${name}`)).toEqual({ status: 404, body: { error: "no such artifact" } });
@@ -24,7 +24,7 @@ test("RPC refusals keep their HTTP status or MCP tool error, including the origi
   expect(await call("resolve_comment", { comment: "missing" })).toEqual(refusal("comments: no comment missing visible to pi"));
 });
 
-// adapted: results go to the untracked run evidence (tests/support/env.mjs note())
+// adapted: results go to the untracked run evidence (tests/support/env.mjs note()), not to review/evidence
 const save = (finding, r) => note(`review-${finding}.json`, r);
 const wss = (o) => o.replace(/^http/, "ws");
 // adapted: resolves as soon as the server closes the socket (closed = its code), else after `ms` (closed = null); "refused" =
@@ -118,8 +118,8 @@ test("F4: a room cannot grow without limit: the cap holds across reconnects (1 M
   r.flood.historyFrameBytes = Buffer.byteLength(JSON.stringify(h.frames[0])); // adapted: bytes, not rounded MB, to compare with the cap
   expect(r.flood.storedMessages).toBeGreaterThan(10); // the guest's writes did land: the room filled up to the cap
   expect(r.flood.storedMessages).toBeLessThan(190);
-  expect(r.flood.historyFrameBytes).toBeLessThanOrEqual(1024 * 1024); // the review measured 11.4 MB
-  // adapted: the per-socket close codes are recorded, not asserted: the room closes a refused socket at once, and a client still
+  expect(r.flood.historyFrameBytes).toBeLessThanOrEqual(1024 * 1024); // the 2026-11 review measured 11.4 MB without the cap
+  // adapted: the per-socket close codes are recorded, not asserted: a refused socket closes at once, and a client still
   // sending megabytes then loses the close frame (1006) or sees none; what counts is what the room stored
   save("F4-bounded-storage", r);
   await guest.ctx.close();
@@ -229,7 +229,7 @@ test("invite race (hardening): four registrations on one invite at once: exactly
 test("cookieOf (the final review's first F5 fix, R9): only a cookie named exactly __Host-session after \"; \" is the session", async () => {
   const r = {}, sid = (await ownerSession()).split("=")[1];
   const me = (cookie) => fetch(`${APP}/api/me`, { headers: { cookie, ...tailnet() } }).then((x) => x.json()).then((x) => x.kind);
-  // use an ASCII tab to test whitespace handling without relying on non-ASCII header support
+  // Use a tab to exercise the exact separator through the HTTP proxy. Codex · 2026-12-14T18:01Z
   r.tabBeforeName = await me(`pref=1;\t__Host-session=${sid}`);
   r.plain = await me(`__Host-session=${sid}`);
   r.afterOther = await me(`pref=1; __Host-session=${sid}`);
@@ -238,7 +238,7 @@ test("cookieOf (the final review's first F5 fix, R9): only a cookie named exactl
   save("cookieOf", r);
 });
 
-test("R2 owner link read: the owner copies the live link again without ending it; the agent and Funnel traffic never see it", async ({ browser }) => {
+test("R2 owner link read (lead's decision): the owner copies the live link again without ending it; the agent and Funnel traffic never see it", async ({ browser }) => {
   const name = uniq("r2"), r = {};
   await publish(name, "tests/fixtures/hello", "v1");
   const url = (await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "link" })).body.url;
@@ -258,7 +258,7 @@ test("R2 owner link read: the owner copies the live link again without ending it
   save("R2-owner-link-read", r);
 });
 
-test("R10 link view only: link visitors (no grant) get a read-only socket and no tools, also with a spoofed x-room-from or a guest session for another page; invited guests keep writing", async ({ browser }) => {
+test("R10 link view only (the owner's spec, 2026-11-24): link visitors (no grant) get a read-only socket and no tools, also with a spoofed x-room-from or a guest session for another page; invited guests keep writing", async ({ browser }) => {
   const name = uniq("r10"), other = uniq("r10o"), r = {};
   await publish(name, "tests/fixtures/evil", "v1"); // only for its manifest: one owner tool
   // its owner query makes v1 wait for the owner's approval (T6, chunk 3); approve it so guests and link visitors see it (merged
@@ -299,24 +299,40 @@ test("R10 link view only: link visitors (no grant) get a read-only socket and no
 
 // ---------------- pre-Funnel review ----------------
 
-// B1 checks the Worker's own rejection in both upload modes. A container restart could otherwise hide a crash.
+// B1 as a test. One anonymous POST of 200 MB (the crash point was ~150 MB) killed celld (V8 heap OOM) and
+// with it the container. Passes when both forms of the body (Content-Length and chunked) get the platform's own 413, which a
+// crashed process cannot send (the proxy says 502), and a Docker stack's container never restarted (up.sh restarts it now, so
+// liveness alone would hide a crash).
+// The attacks go straight to workerd's port with the headers the test proxy (tailscale serve's stand-in) adds to a Funnel request: the
+// stand-in relays uploads with Node's HTTP client, which loses an early 413 when its own write of the rest fails (EPIPE), and answered
+// 502 in about 1 of 4 runs. What is tested is the platform's cap, so the stand-in is left out; the first check shows workerd takes these
+// headers as Funnel traffic (for lead 99633fab).
 test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 and the platform stays up", async () => {
   test.setTimeout(180_000);
-  const u = new URL(APP), MB = 200, chunk = "A".repeat(1 << 20), head = '{"flow":"x","response":"', tail = '"}';
+  const MB = 200, chunk = "A".repeat(1 << 20), head = '{"flow":"x","response":"', tail = '"}';
+  const funnel = funnelHeaders(); // from support/env.mjs
+  const direct = (path, headers, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: UPSTREAM_PORT, method: "POST", path, headers }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+    req.on("error", reject); req.end(body);
+  });
+  // these headers make a Funnel request: the owner's tailnet login is refused with them and accepted without the Funnel marker
+  const signin = (extra) => direct("/api/signin/owner", { ...funnel, ...extra, origin: APP, "tailscale-user-login": OWNER_LOGIN, "content-type": "application/json" }, "{}");
+  const { "tailscale-funnel-request": _, ...tailnetOnly } = funnel;
+  expect({ funnel: await signin({}), tailnetControl: await direct("/api/signin/owner", { ...tailnetOnly, origin: APP, "tailscale-user-login": OWNER_LOGIN, "content-type": "application/json" }, "{}") })
+    .toEqual({ funnel: 403, tailnetControl: 200 });
   const attack = (chunked) => new Promise((resolve) => {
     const len = head.length + MB * chunk.length + tail.length;
-    const req = https.request({ host: "127.0.0.1", port: u.port, servername: u.hostname, rejectUnauthorized: false, method: "POST", path: "/api/signin/verify",
-      headers: { host: u.host, "content-type": "application/json", ...(chunked ? {} : { "content-length": len }) } }, (res) => {
+    const req = http.request({ host: "127.0.0.1", port: UPSTREAM_PORT, method: "POST", path: "/api/signin/verify",
+      headers: { ...funnel, "content-type": "application/json", ...(chunked ? {} : { "content-length": len }) } }, (res) => {
       let b = ""; res.on("data", (d) => (b += d)); res.on("end", () => resolve(`${res.statusCode} ${b.slice(0, 80)}`));
     });
     req.on("error", (e) => resolve(`request error: ${e.code ?? e.message}`));
-    // Codex · 2026-12-14T17:46Z. The JSON prefix plus eight chunks crosses the limit. Stop
-    // there so the proxy can read the 413 before its next write fails. A server with the
-    // limit removed still receives the full 200 MiB after the pause.
+    // Pause where a capped platform has answered (after the headers with Content-Length, after 9 MB chunked) and send the rest
+    // only if it has not answered within 5 s; an uncapped platform still gets all 200 MB.
     let i = 0, answered = false, waited = false;
     req.on("response", () => (answered = true));
     req.write(head);
-    const pause = chunked ? 8 : 0;
+    const pause = chunked ? 9 : 0;
     const pump = () => {
       while (i < MB && !answered) {
         if (i === pause && !waited) { waited = true; return void setTimeout(pump, 5000).unref?.(); }
@@ -336,7 +352,7 @@ test("B1 body cap: a 200 MB anonymous POST (Content-Length or chunked) gets 413 
     chunked: expect.stringMatching(/^413 .*request body over 8388608 bytes/), me: 200, after: r.before });
 });
 
-// Codex · 2026-12-14T17:43:24Z. F4b proves the row cap. Measure growth per database and
+// Codex 01a274f1 · 2026-12-14T17:43:24Z. F4b proves the row cap. Measure growth per database and
 // write-ahead log so an idle Room checkpointing its WAL cannot hide a leak in Platform.
 test("S1 flood: 2,000 anonymous sign-in starts grow workerd storage by at most 8 MiB", async () => {
   test.setTimeout(120_000);
@@ -457,7 +473,7 @@ test("R11 link visitors write: off = read-only (R10, no cookie); on = one id per
   save("R11-link-visitors-write", r);
 });
 
-test("R11 poll in the browser: the switch in the owner panel; visitors vote from their own browsers and see each other's votes live; the page shows buttons only while canWrite", async ({ browser }) => {
+test("R11 poll in the browser: the owner's switch in the owner panel; visitors vote from their own browsers and see each other's votes live; the page shows buttons only while canWrite", async ({ browser }) => {
   const name = uniq("r11p"), r = {};
   await publish(name, "tests/fixtures/poll", "v1");
   const oc = await ownerContext(browser), op = await oc.newPage();

@@ -4,7 +4,6 @@
 // Rooms live in their own objects (room.js); this object only calls them for seq / rollback / versionChanged.
 // Every method is an RPC method called by the Worker after it has checked who is asking (index.ts); nothing here trusts input
 // from an artifact.
-import { UserError } from "./errors"; // Codex · 2026-12-14T17:35:50Z
 import { DurableObject } from "cloudflare:workers";
 import { loadServers, gatewayFetch, seal, unseal, provider, callMcp, authorize, EgressDenied, type ServerConfig, type ConnState } from "./tools";
 import {
@@ -35,6 +34,7 @@ export const rand = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 const sha256 = async (s: string) => b64u(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
+import { UserError } from "./errors"; // on its own since 2026-12-11 (transcribers.ts throws it and loads in Node)
 export { UserError };
 // the owner's display name in every text the UI and MCP show (env OWNER_NAME, default "Owner")
 export const ownerName = (env: { OWNER_NAME?: string }) => env.OWNER_NAME?.trim() || "Owner";
@@ -48,7 +48,7 @@ export class Platform extends DurableObject<any> {
       "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, guest_id TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, transports TEXT, created_at INTEGER NOT NULL)",
-      // A guest may still be answering a passkey prompt when workerd evicts the idle Platform. Codex · 2026-12-14T17:36:42Z
+      // workerd can evict Platform while the guest answers a passkey prompt. Codex salon-passkey-01a26b7f, 2026-12-14T17:26:10Z
       "CREATE TABLE IF NOT EXISTS challenges (flow TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL, challenge TEXT NOT NULL, invite TEXT, user_id TEXT, expires_at INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS invites (token_hash TEXT PRIMARY KEY, artifact TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_by TEXT, used_at INTEGER)",
       // subject: "owner" (minted by the tailnet sign-in route) or "g:<guest id>" (passkey)
@@ -227,6 +227,11 @@ export class Platform extends DurableObject<any> {
     if (!a) throw new UserError(404, "no such artifact");
     return a;
   }
+  // the names of the guests invited to this page, by their room id ("g:<id>"), so the comments panel shows authors by name like
+  // Claude; the Worker hands it only to viewers who may comment (for lead 99633fab)
+  guestNames(name: string): Record<string, string> {
+    return Object.fromEntries(this.#sql("SELECT g.id, g.name FROM grants r JOIN guests g ON g.id = r.guest_id WHERE r.artifact = ?", name).map((g) => [`g:${g.id}`, g.name]));
+  }
   // what a viewer may do with an artifact; null = no access (the Worker answers 404 so existence is not revealed).
   // `link`: everyone else needs the artifact's link token (k) on every request (page, view, room, tools, events).
   access(name: string, viewer: { kind: string; guestId?: string }, k?: string | null) {
@@ -281,8 +286,12 @@ export class Platform extends DurableObject<any> {
     const warning = mode !== "private" && ownerTools.length > 0
       ? `This page runs queries with YOUR accounts (${ownerTools.join(", ")}). Your invited guests see their results; link visitors don't.` : null; // the tool rule (R10): only owner and granted guests run tools
     this.event("sharing", name, "owner", { mode, ...(warning ? { warning } : {}), ...(a.link_write === 1 && !linkWrite ? { link_write: { from: true, to: false } } : {}) });
-    // Codex · 2026-12-14T17:44Z. Both channels must recheck access when the owner changes sharing.
-    await Promise.all(["app:", "comments:"].map(prefix => this.env.ROOM.getByName(prefix + name).versionChanged()));
+    // every open app socket reconnects and is decided again: a revoked link visitor loses the live room, a writing visitor its
+    // write right (R11)
+    await this.env.ROOM.getByName("app:" + name).versionChanged();
+    // the comments room too: a socket keeps the identity it connected with, so a guest's open comments socket would keep reading
+    // and writing after the page went private (review 2 H1, DECISIONS X1)
+    await this.env.ROOM.getByName("comments:" + name).versionChanged();
     return { sharing: mode, link_token: mode === "link" ? link : null, warning, link_write: linkWrite };
   }
   listFor(viewer: { kind: string; guestId?: string }) {

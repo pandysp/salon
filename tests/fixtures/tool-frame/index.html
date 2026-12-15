@@ -1,0 +1,6 @@
+<!doctype html>
+<!-- A frame that speaks the SDK handshake itself, so it sees
+     every message the shell posts on its port (the SDK would drop a tools.result for an id it never asked). The test calls
+     callTool(id, tool) inside it; every tools.result that reaches this port is listed with its id (review 2, H2). -->
+<html><head><meta charset="utf-8"><title>Tool frame</title></head>
+<body><h1>Tool frame</h1><ol id="results" data-testid="results"></ol><script src="frame.js"></script></body></html>

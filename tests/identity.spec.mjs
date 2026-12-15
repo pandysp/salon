@@ -31,7 +31,7 @@ test("tailnet owner signs in without a login; the header alone is not identity a
 test("a public request with a forged Tailscale-User-Login is not the owner and reaches no owner action", async ({ browser }) => {
   const name = uniq("forge");
   await publish(name, "artifacts/shared-list", "f1");
-  const forged = { "tailscale-user-login": OWNER_LOGIN, "tailscale-user-name": OWNER_NAME };
+  const forged = { "tailscale-user-login": OWNER_LOGIN, "tailscale-user-name": "Owner" };
   // a browser on the public internet that sets the header itself, and tries the owner sign-in
   const pc = await browser.newContext({ extraHTTPHeaders: forged }), p = await pc.newPage();
   await p.goto(APP + "/signin");
@@ -63,7 +63,7 @@ test("a public request with a forged Tailscale-User-Login is not the owner and r
   expect(results.ownerCookieViaFunnel).toBe(403);
   expect((await ownerApi(`/api/artifacts/${name}`)).body).toMatchObject({ sharing: "private", current_version: 1 }); // nothing changed
   // defence in depth inside the Worker: even if a forged login reached workerd, the Funnel marker that tailscale sets on public
-  // traffic keeps the sign-in from minting a session (direct to workerd, bypassing the proxy)
+  // traffic keeps the sign-in from minting a session (direct to workerd, bypassing the proxy). Codex · 2026-12-14T18:01Z
   results.forgedWithFunnelMarker = await new Promise((resolve, reject) => {
     const q = http.request({ host: "127.0.0.1", port: UPSTREAM_PORT, path: "/api/signin/owner", method: "POST",
       headers: { host: new URL(APP).host, origin: APP, ...forged, "tailscale-funnel-request": "?1" } }, (r) => { let d = ""; r.on("data", (c) => (d += c)); r.on("end", () => resolve({ status: r.statusCode, body: d })); });
@@ -175,12 +175,12 @@ test("guest registers a passkey from an invite, signs in again later; invalid an
   await c3.close();
 });
 
-// Codex · 2026-12-14T17:35:05Z. Hold the signed response past workerd's idle eviction.
+// Codex salon-passkey-01a26b7f, 2026-12-14T17:25:23Z. Hold Chrome's real signed response past workerd's 10 s idle eviction.
 test("passkey sign-in survives idle and rejects a replay", async ({ browser }) => {
   const name = uniq("idle-passkey");
   await publish(name, "artifacts/shared-list", "v1");
   await ownerApi(`/api/artifacts/${name}/sharing`, { mode: "invited" });
-  const { ctx, page } = await inviteGuest(browser, name, "Guest");
+  const { ctx, page } = await inviteGuest(browser, name, "Ines");
   const meFromPage = () => page.evaluate(() => fetch("/api/me").then(r => r.json()));
   try {
     const guest = await meFromPage();
@@ -207,7 +207,7 @@ test("passkey sign-in survives idle and rejects a replay", async ({ browser }) =
   } finally { await ctx.close(); }
 });
 
-// Even a failed attempt must consume the challenge.
+// Codex salon-passkey-01a26b7f, 2026-12-14T17:27:20Z. Even a failed attempt must consume the challenge.
 test("concurrent passkey attempts can use a challenge only once", async () => {
   const options = await fetch(APP + "/api/signin/options", { method: "POST" });
   expect(options.status).toBe(200);

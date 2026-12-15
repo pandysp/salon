@@ -1,0 +1,24 @@
+{
+  "_written": "2026-12-07T16:58:58.106Z: reference values for background.html, recorded in Chrome 157.0.8103.79; clicks: the click point, the page scroll, the expected anchor and the picked box (rect). wording updated 2026-12-11",
+  "elements": [
+    {"path":"body:nth-of-type(1)","sig":{"v":1,"tag":"body","h":"3388b6ca6a123120"},"role":"text","name":"One box Some text Two box","label":null,"place":null},
+    {"path":"body:nth-of-type(1) > main:nth-of-type(1)","sig":{"v":1,"tag":"main","h":"3388b6ca6a123120"},"role":"text","name":"One box Some text Two box","label":"text \"One box Some text Two box\"","place":""},
+    {"path":"body:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(1)","sig":{"v":1,"tag":"div"},"role":"text","name":"One box","label":"text \"One box\"","place":""},
+    {"path":"body:nth-of-type(1) > main:nth-of-type(1) > p:nth-of-type(1)","sig":{"v":1,"tag":"p","h":"1308b0088c4c6a28"},"role":"text","name":"Some text","label":"text \"Some text\"","place":""},
+    {"path":"body:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(2)","sig":{"v":1,"tag":"div"},"role":"text","name":"Two box","label":"text \"Two box\"","place":""}
+  ],
+  "pairs": [
+
+  ],
+  "views": [
+    {"hash":"","view":"00000000"},
+    {"hash":"#/report","view":"d8d3500c"}
+  ],
+  "clicks": [
+    {"case":{"at":"body","fx":0.7,"fy":0.3},"scrollX":0,"scrollY":0,"anchor":{"path":"body:nth-of-type(1)","view":"00000000","x":0.696875,"y":0.05875,"pin":{"x":0.6993670886075949,"y":0.29545454545454547},"sig":{"v":1,"tag":"body","h":"3388b6ca6a123120"},"doc":{"x":892,"y":47}},"rect":{"left":8,"top":8,"width":1264,"height":132},"x":892,"y":47},
+    {"case":{"at":"html","fx":0.7,"fy":4},"scrollX":0,"scrollY":0,"anchor":{"path":"","view":"00000000","x":0.7,"y":0.74,"doc":{"x":896,"y":592}},"rect":{"left":0,"top":0,"width":1280,"height":148},"x":896,"y":592},
+    {"case":{"at":"html","fx":0.02,"fy":5},"scrollX":0,"scrollY":0,"anchor":{"path":"","view":"00000000","x":0.01953125,"y":0.925,"doc":{"x":25,"y":740}},"rect":{"left":0,"top":0,"width":1280,"height":148},"x":25,"y":740},
+    {"case":{"at":"main","fx":0.9,"fy":0.5},"scrollX":0,"scrollY":0,"anchor":{"path":"body:nth-of-type(1) > main:nth-of-type(1) > p:nth-of-type(1)","view":"00000000","x":0.2875,"y":0.0925,"pin":{"x":0.9,"y":0.5},"sig":{"v":1,"tag":"p","h":"1308b0088c4c6a28"},"label":"text \"Some text\"","doc":{"x":368,"y":74}},"rect":{"top":64,"left":8,"width":400,"height":20},"x":368,"y":74},
+    {"case":{"at":".box","fx":0.5,"fy":0.5},"scrollX":0,"scrollY":0,"anchor":{"path":"body:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(1)","view":"00000000","x":0.090625,"y":0.035,"pin":{"x":0.5,"y":0.5},"sig":{"v":1,"tag":"div"},"label":"text \"One box\"","doc":{"x":116,"y":28}},"rect":{"top":8,"left":16,"width":200,"height":40},"x":116,"y":28}
+  ]
+}

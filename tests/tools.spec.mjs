@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { grepData } from "./support/scan-store.mjs"; // Codex · 2026-12-14T17:43Z
+import { grepData } from "./support/scan-store.mjs"; // Codex 01a274f1 · 2026-12-14T17:31:25Z
 import { test, expect } from "@playwright/test";
 import { APP, EVIDENCE, stackRestarts, MCP_SERVERS, uniq, publish, bundle, ownerApi, agentApi, ownerContext, inviteGuest, frame, note, openShare } from "./support/env.mjs";
 
@@ -25,7 +25,7 @@ async function connectItems(page, user, name) {
   await page.waitForURL(`${APP}/v/${name}`);
 }
 
-test("DoD 5, use case A: a guest sees Andy's Studio data through pinned owner queries; a new owner query waits for Andy's approval", async ({ browser }) => {
+test("DoD 5, use case A: a guest sees the owner's Studio data through pinned owner queries; a new owner query waits for the owner's approval", async ({ browser }) => {
   const r = {}, name = uniq("studio");
   r.v1 = await publish(name, "artifacts/studio-status", "v1");
   expect(r.v1).toMatchObject({ version: 1, approved: false }); // first owner queries: The owner approves before guests see anything
@@ -267,7 +267,7 @@ test("DoD 6, personal or shared: a version that declares viewer tools takes no r
   await oc.close();
 });
 
-test("egress: the platform contacts only the origins of Andy's MCP config, even when a server's OAuth metadata points elsewhere", async () => {
+test("egress: the platform contacts only the origins of the owner's MCP config, even when a server's OAuth metadata points elsewhere", async () => {
   // a configured server ("rogue") whose metadata names an authorization server on another origin (same host, port + 1)
   const rogueUrl = new URL(MCP_SERVERS.rogue.url), off = `http://${rogueUrl.hostname}:${Number(rogueUrl.port) + 1}`;
   const hits = { rogue: [], offList: [] };

@@ -1,6 +1,7 @@
 #!/bin/bash
 # based on spike-infra-v1's up/down/status.sh. Shared by up.sh / down.sh / status.sh.
-# Codex · 2026-12-14T17:41:00Z. MODE=local: workerd on 127.0.0.1:8341 behind the test proxy, no tailnet.
+# 2026-12-14T17:27Z Codex 01a27488. MODE=local: workerd on 127.0.0.1:8341 (tests put
+#             tests/support/tailnet-proxy.mjs in front), config infra/local.env. No tailnet.
 # MODE=prod : artifacts-app (tailscaled + workerd) and artifacts-usercontent (tailscaled only) on the private network
 #             artifacts-net; config infra/prod.env; volumes artifacts-app-ts, artifacts-app-workerd, artifacts-usercontent-ts.
 #             No host ports: both are reachable only through their tailnet node (Funnel).
@@ -9,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 MODE=${1:-local}
 MEM=2g
-IMAGE=artifacts-platform:${CORE_STACK_NAME:-core} # own tag per stack: a parallel checkout must not rebuild the image another is starting
+IMAGE=artifacts-platform:${CORE_STACK_NAME:-core} # own tag per stack: a parallel checkout must not rebuild the image another is starting (A9)
 case $MODE in
   local) UP=${CORE_UPSTREAM_PORT:-8341}; . scripts/local-env.sh; ENV_FILE=$LOCAL_ENV; APP=${CORE_STACK_NAME:-artifacts-local-app}; CONTENT=; NET=; PUBLISH="-p 127.0.0.1:$UP:8080"; TAILSCALE=0
          case "$APP" in artifacts-app|artifacts-usercontent) echo "reserved production container name" >&2; exit 1 ;; esac ;;

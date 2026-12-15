@@ -2,7 +2,7 @@ node_modules/
 app/worker.js
 app/.dev.vars
 app/.celld/
-# Codex · 2026-12-14T17:41:00Z. Keep both stores and any default CLI state private.
+# 2026-12-14T17:26Z Codex 01a27488. Keep both stores and any default CLI state private.
 app/.workerd/
 app/local.capnp
 app/.cloudflare/
@@ -13,3 +13,5 @@ playwright-report/
 infra/prod.env
 tests/support/.tls/
 integrations/pi/artifact-bridge.state.json
+# Run outputs and private notes never belong in this public repo
+/evidence/

@@ -13,7 +13,9 @@
 //  - the content host never looks at identity; it serves files only for a valid content capability of the current version.
 import { UserError, b64u, rand, ownerName, type Manifest } from "./platform";
 import { mcp } from "./mcp";
-import { readJson } from "./body"; // every body is read through it: size cap (pre-Funnel review B1)
+import { readJson, readBody } from "./body";
+import { MAX_DICTATION_BYTES } from "./dictation.js"; // the one clip limit, shared with the shell
+import { transcriber, dictationOn, audioType, type Transcriber } from "./transcribers"; // the configured transcription service (DECISIONS C10) // every body is read through them: size cap (pre-Funnel review B1)
 export { Platform } from "./platform";
 export { Room } from "./room.js";
 
@@ -21,7 +23,9 @@ declare const __SHELL_JS__: string, __SHELL_CSS__: string, __SDK_JS__: string;
 
 // MCP_SERVERS: The owner's MCP server config (JSON, see tools.ts); TOKEN_KEY: AES key for stored OAuth tokens (from a secret file)
 // OWNER_NAME: the owner's display name (ownerName in platform.ts, default "Owner")
-type Env = { APP_ORIGIN: string; CONTENT_ORIGIN: string; OWNER_LOGINS: string; OWNER_NAME?: string; AGENT_TOKEN: string; MCP_SERVERS: string; TOKEN_KEY: string; PLATFORM: any; ROOM: any };
+// TRANSCRIBER (required) and the chosen service's settings: dictation (src/worker/transcribers.ts, DECISIONS C10)
+type Env = { APP_ORIGIN: string; CONTENT_ORIGIN: string; OWNER_LOGINS: string; OWNER_NAME?: string; AGENT_TOKEN: string; MCP_SERVERS: string; TOKEN_KEY: string;
+  TRANSCRIBER: string; PLATFORM: any; ROOM: any; [setting: string]: any };
 export type Viewer =
   | { kind: "owner"; id: "owner"; name: string }
   | { kind: "agent"; id: "agent"; name: "pi" }
@@ -94,14 +98,19 @@ const APP_CSP = (env: Env) =>
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    // the transcription service must be configured: TRANSCRIBER names an entry of transcribers.ts whose settings check out; otherwise every
+    // route answers 500 with the problem, so the scripts' readiness wait (/api/me) fails and the stack does not come up (DECISIONS C10; the
+    // lead, 2026-12-11, option A: one gate in the Worker).
+    const t = transcriber(env);
+    if ("problems" in t) return json({ error: `transcription is misconfigured: ${t.problems.join("; ")} (see README)` }, 500);
     try {
       // Compare hosts, not origins: tailscale serve terminates TLS and proxies plain http to workerd (serve.go keeps Host and sets
       // X-Forwarded-Proto), so req.url says http:// while the configured origins say https://.
       if (url.host === new URL(env.CONTENT_ORIGIN).host) return await content(req, env, url);
-      if (url.host === new URL(env.APP_ORIGIN).host) return await app(req, env, url);
+      if (url.host === new URL(env.APP_ORIGIN).host) return await app(req, env, url, t);
       return new Response(`unknown host ${url.host}`, { status: 421, headers: COMMON });
     } catch (e: any) {
-      const status = UserError.statusOf(e); // Codex · 2026-12-14T17:35:50Z
+      const status = UserError.statusOf(e); // local and RPC refusals, Codex 01a274f1 · 2026-12-14T17:27:03Z
       if (status !== undefined) return json({ error: e.message }, status);
       console.log(`error ${req.method} ${url.pathname}: ${e?.stack ?? e}`);
       return json({ error: "internal error" }, 500);
@@ -130,7 +139,7 @@ async function content(req: Request, env: Env, url: URL) {
 }
 
 // ---------------- app host ----------------
-async function app(req: Request, env: Env, url: URL): Promise<Response> {
+async function app(req: Request, env: Env, url: URL, dictation: { entry: Transcriber; settings: Record<string, string> }): Promise<Response> {
   const path = url.pathname, method = req.method;
   const isWs = req.headers.get("upgrade")?.toLowerCase() === "websocket";
   if (method !== "GET" && method !== "HEAD" || isWs) {
@@ -163,6 +172,7 @@ async function app(req: Request, env: Env, url: URL): Promise<Response> {
       return page(env, { // the shell fetches the version + content URL from /api/view (one code path for first load and swaps)
         page: "viewer", viewer: pub(viewer), artifact: acc.name, sharing: acc.sharing, title: acc.manifest.title ?? acc.name,
         canComment: acc.comment, canWrite: acc.write, contentOrigin: env.CONTENT_ORIGIN,
+        dictation: dictationOn(env), // the shell shows the microphone only then (DECISIONS C10)
       }, 200, visitorCookie(req, acc));
     }
     return page(env, { page: "notfound", viewer: pub(viewer) }, 404);
@@ -219,6 +229,29 @@ async function app(req: Request, env: Env, url: URL): Promise<Response> {
   if (seg[0] === "artifacts") {
     const name = seg[1], action = seg[2];
     if (method === "GET" && !name) return json(await platform.listFor(viewer));
+    // dictation (DECISIONS C10): the people who may comment and reply (owner, invited guests); link visitors never, even with link-write on,
+    // and not pi's agent token (it has no microphone; the lead, 2026-12-11): every clip bills the owner's key
+    if (method === "POST" && name && action === "dictate" && !seg[3]) {
+      const may = async (v: Viewer) => {
+        const acc = await platform.access(name, v, k);
+        if (!acc) return json({ error: "no access" }, 404);
+        if (!acc.comment || v.kind === "agent") return json({ error: "dictation is for people who may comment" }, 403);
+        return null;
+      };
+      const refused = await may(viewer);
+      if (refused) return refused;
+      // off: before the upload is read, so the answer is "off", not a size error (review astra L1)
+      if (!dictationOn(env)) return json({ error: "dictation is off" }, 404);
+      // the clip's own type, as the browser recorded it (audio/webm;codecs=opus, audio/mp4, …), and only audio (review astra L3)
+      const type = audioType(req.headers.get("content-type"));
+      if (!type) return json({ error: "the clip must be audio (audio/webm, audio/mp4, …)" }, 415);
+      const audio = await readBody(req, MAX_DICTATION_BYTES, type);
+      // asked again once the upload is in: a session or grant that ended while it came in no longer spends the key (review astra M2).
+      const stillRefused = await may(await identify(req, env));
+      if (stillRefused) return stillRefused;
+      const { entry, settings } = dictation; // the configured entry, checked at the top of fetch()
+      return json(await entry.transcribe({ audio, type, settings, signal: AbortSignal.timeout(90_000) }));
+    }
     need("owner", "agent"); // pi (agent) may read and publish; everything else below is the owner's
     if (method === "GET" && name && !action) {
       const d = await platform.details(name);
@@ -277,6 +310,8 @@ async function app(req: Request, env: Env, url: URL): Promise<Response> {
       // viewer tools need this viewer's yes for this version (asked by the shell before the first call)
       consent: acc.write && vt.length ? { needed: !(await platform.hasConsent(viewer.id, acc.name, acc.version)), tools: vt.map((t) => ({ name: t.name, server: t.server })) } : null,
       ...(viewer.kind === "owner" ? { approval: await platform.approval(acc.name) } : {}),
+      // the invited guests' names, so comment authors show by name (only for viewers who may comment; ec-shell, 2026-12-07)
+      ...(acc.comment ? { people: await platform.guestNames(acc.name) } : {}),
     });
   }
 

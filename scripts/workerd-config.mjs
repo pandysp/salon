@@ -1,23 +1,29 @@
-// Codex · 2026-12-14T17:41:00Z. Wrangler defaults to public IPs. For a declared Docker host
+// 2026-12-14T17:32Z Codex 01a27488. Wrangler defaults to public IPs. For a declared Docker host
 // or our local fixtures, derive the equivalent config allowing that one extra address.
 import fs from "node:fs";
 const [mode, envPath, mcpPath, destination] = process.argv.slice(2);
 if (!["prod", "local", "native"].includes(mode)) throw new Error("expected prod, local or native");
 const aliases = new Set(["host.docker.internal", "gateway.docker.internal"]);
 const gateways = new Set();
+// Codex · 2026-12-14T17:59Z. A local transcription service can also be the only host-gateway client.
+const env = new Map([...fs.readFileSync(envPath, "utf8").matchAll(/^([A-Z_]+)=(.*)$/gm)].map(([, k, v]) => [k, v]));
 const raw = fs.readFileSync(mcpPath, "utf8");
+function consider(url) {
+  const host = new URL(url).hostname;
+  if (aliases.has(host)) gateways.add(host);
+}
 try {
-  for (const server of Object.values(JSON.parse(raw))) {
-    const host = new URL(server.url).hostname;
-    if (aliases.has(host)) gateways.add(host);
-  }
-} catch { throw new Error("Check the MCP configuration JSON and server URLs."); }
+  for (const server of Object.values(JSON.parse(raw))) consider(server.url);
+  const endpoint = env.get("TRANSCRIBER") === "openai-compatible" ? env.get("TRANSCRIBE_BASE_URL")
+    : env.get("TRANSCRIBER") === "assemblyai-dictation" ? env.get("ASSEMBLYAI_DICTATION_ORIGIN") : null;
+  if (endpoint) consider(endpoint);
+} catch { throw new Error("Check MCP configuration and service URLs."); }
 if (gateways.size > 1) throw new Error("multiple different host gateways are unsupported");
 if (mode === "prod" && !gateways.size) process.exit(0); // Keep public-only deployments on plain Wrangler.
 const gateway = mode === "native" ? "127.0.0.1/32" : "HOST_GATEWAY_CIDR";
 const config = JSON.parse(fs.readFileSync("app/wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
-const names = [...fs.readFileSync(envPath, "utf8").matchAll(/^([A-Z_]+)=/gm)].map((m) => m[1])
-  .filter(k => /^(APP_ORIGIN|CONTENT_ORIGIN|OWNER_LOGINS|OWNER_NAME|AGENT_TOKEN)$/.test(k));
+const names = [...env.keys()]
+  .filter(k => /^(APP_ORIGIN|CONTENT_ORIGIN|OWNER_LOGINS|OWNER_NAME|AGENT_TOKEN|(TRANSCRIBE|ASSEMBLYAI_)[A-Z_]*)$/.test(k));
 const quote = JSON.stringify;
 const classes = config.durable_objects.bindings;
 const bindings = [

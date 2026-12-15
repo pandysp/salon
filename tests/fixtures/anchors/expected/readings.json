@@ -1,0 +1,323 @@
+{
+ "_written": "2026-12-07: reference values for readings.html (wording updated 2026-12-11): foreignObject, empty label -> placeholder, caption/figcaption names from textContent, the 4096-unit cut at a surrogate pair",
+ "elements": [
+  {
+   "path": "body:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "body",
+    "h": "48752efec2208e0c"
+   },
+   "role": "text",
+   "name": "Readings Inside foreignObject Caption v…",
+   "label": null,
+   "place": null
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "main",
+    "h": "48752efec2208e0c"
+   },
+   "role": "text",
+   "name": "Readings Inside foreignObject Caption v…",
+   "label": "Readings",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > h2:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "h2",
+    "h": "69aa802b3f9bec35"
+   },
+   "role": "text",
+   "name": "Readings",
+   "label": "Readings",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "svg",
+    "h": "c924e8c075774cee"
+   },
+   "role": "image",
+   "name": "Inside foreignObject",
+   "label": "Readings › image \"Inside foreignObject\"",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(1) > foreignobject:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "foreignobject",
+    "h": "c924e8c075774cee"
+   },
+   "role": "shape",
+   "name": "Inside foreignObject",
+   "label": "Readings › shape \"Inside foreignObject\"",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(1) > foreignobject:nth-of-type(1) > div:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "div",
+    "h": "c924e8c075774cee"
+   },
+   "role": "text",
+   "name": "Inside foreignObject",
+   "label": "Readings › text \"Inside foreignObject\"",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(1) > foreignobject:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "button",
+    "h": "c924e8c075774cee"
+   },
+   "role": "button",
+   "name": "Inside foreignObject",
+   "label": "Readings › button \"Inside foreignObject\"",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > label:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "label"
+   },
+   "role": "text",
+   "name": "",
+   "label": "Readings",
+   "place": "Readings"
+  },
+  {
+   "path": "#e1",
+   "sig": {
+    "v": 1,
+    "tag": "input"
+   },
+   "role": "field",
+   "name": "Placeholder only",
+   "label": "Readings › field \"Placeholder only\"",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > label:nth-of-type(2)",
+   "sig": {
+    "v": 1,
+    "tag": "label"
+   },
+   "role": "text",
+   "name": "",
+   "label": "Readings",
+   "place": "Readings"
+  },
+  {
+   "path": "#e2",
+   "sig": {
+    "v": 1,
+    "tag": "input"
+   },
+   "role": "field",
+   "name": "Placeholder spaces",
+   "label": "Readings › field \"Placeholder spaces\"",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > table:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "table",
+    "h": "092584460d946688"
+   },
+   "role": "text",
+   "name": "Caption visible cell one",
+   "label": "Caption hidden part visible",
+   "place": "Caption hidden part visible"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > table:nth-of-type(1) > caption:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "caption",
+    "h": "013004044d8d6298"
+   },
+   "role": "text",
+   "name": "Caption visible",
+   "label": "Caption hidden part visible",
+   "place": "Caption hidden part visible"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > table:nth-of-type(1) > caption:nth-of-type(1) > span:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "span",
+    "h": "510000145bb8271a"
+   },
+   "role": "text",
+   "name": "",
+   "label": "Caption hidden part visible",
+   "place": "Caption hidden part visible"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > table:nth-of-type(1) > tbody:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "tbody",
+    "h": "054dc552a8969d3c"
+   },
+   "role": "text",
+   "name": "cell one",
+   "label": "Caption hidden part visible › text \"cell one\"",
+   "place": "Caption hidden part visible"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > table:nth-of-type(1) > tbody:nth-of-type(1) > tr:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "tr",
+    "h": "054dc552a8969d3c"
+   },
+   "role": "row",
+   "name": "cell one",
+   "label": "Caption hidden part visible › row \"cell one\"",
+   "place": "Caption hidden part visible"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > table:nth-of-type(1) > tbody:nth-of-type(1) > tr:nth-of-type(1) > td:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "td",
+    "h": "054dc552a8969d3c"
+   },
+   "role": "cell",
+   "name": "cell one",
+   "label": "Caption hidden part visible › cell \"cell one\"",
+   "place": "Caption hidden part visible"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > figure:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "figure",
+    "h": "09442c769c1e4c4c"
+   },
+   "role": "text",
+   "name": "Figure caption text",
+   "label": "Figure caption secret text",
+   "place": "Figure caption secret text"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > figure:nth-of-type(1) > img:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "img"
+   },
+   "role": "image",
+   "name": "",
+   "label": "Figure caption secret text › image",
+   "place": "Figure caption secret text"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > figure:nth-of-type(1) > figcaption:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "figcaption",
+    "h": "09442c769c1e4c4c"
+   },
+   "role": "text",
+   "name": "Figure caption text",
+   "label": "Figure caption secret text",
+   "place": "Figure caption secret text"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > figure:nth-of-type(1) > figcaption:nth-of-type(1) > span:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "span"
+   },
+   "role": "text",
+   "name": "",
+   "label": "Figure caption secret text",
+   "place": "Figure caption secret text"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(2)",
+   "sig": {
+    "v": 1,
+    "tag": "svg"
+   },
+   "role": "image",
+   "name": "",
+   "label": "Readings › image",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(2) > foreignobject:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "foreignobject"
+   },
+   "role": "shape",
+   "name": "",
+   "label": "Readings › shape",
+   "place": "Readings"
+  },
+  {
+   "path": "body:nth-of-type(1) > main:nth-of-type(1) > svg:nth-of-type(2) > foreignobject:nth-of-type(1) > div:nth-of-type(1)",
+   "sig": {
+    "v": 1,
+    "tag": "div"
+   },
+   "role": "text",
+   "name": "",
+   "label": "Readings",
+   "place": "Readings"
+  },
+  {
+   "path": "#cut4096",
+   "sig": {
+    "v": 1,
+    "tag": "p",
+    "h": "48752efec2288e0c"
+   },
+   "role": "text",
+   "name": "lima quebec echo alpha india mike india…",
+   "label": "Readings › text \"lima quebec echo alpha india mike india…\"",
+   "place": "Readings"
+  },
+  {
+   "path": "#longp",
+   "sig": {
+    "v": 1,
+    "tag": "p",
+    "h": "147cdb270ff323f9"
+   },
+   "role": "text",
+   "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…",
+   "label": "Readings › text \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…\"",
+   "place": "Readings"
+  },
+  {
+   "path": "#anchor-cases",
+   "sig": {
+    "v": 1,
+    "tag": "script",
+    "h": "83fdd9815aa0552b"
+   },
+   "role": "text",
+   "name": "",
+   "label": "Readings",
+   "place": "Readings"
+  }
+ ],
+ "pairs": [],
+ "views": [],
+ "clicks": []
+}

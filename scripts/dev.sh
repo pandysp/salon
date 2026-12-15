@@ -1,5 +1,5 @@
 #!/bin/bash
-# Codex · 2026-12-14T17:41:00Z. Native workerd dev loop with the same local-only egress as Docker.
+# 2026-12-14T17:28Z Codex 01a27488. Native workerd dev loop with the same local-only egress as Docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT=${CORE_UPSTREAM_PORT:-8341}

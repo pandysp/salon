@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Anchor fixture 3: tables (caption, th, td, rows), lists,
+     SVG (shapes, text, title, groups, foreignObject), images, picture, video, canvas, hidden and display:contents content. -->
+<html><head><meta charset="utf-8"><title>media</title>
+<style>body{margin:0;font:16px/20px Arial,sans-serif} td,th{padding:2px 6px} .contents{display:contents} .invisible{visibility:hidden}
+.ghost{opacity:0} .none{display:none}</style>
+<script type="application/json" id="anchor-cases">
+{ "clicks": [
+    { "at": "td", "fx": 0.5, "fy": 0.5 },
+    { "at": "tbody tr:nth-of-type(2) button", "fx": 0.5, "fy": 0.5 },
+    { "at": "#chart circle", "fx": 0.5, "fy": 0.5 },
+    { "at": "#chart text", "fx": 0.5, "fy": 0.5 },
+    { "at": "li", "fx": 0.1, "fy": 0.5 },
+    { "at": "img", "fx": 0.5, "fy": 0.5 }
+  ],
+  "pairs": [["td", "td"]],
+  "views": ["", "#chart"]
+}
+</script>
+</head>
+<body><main>
+<h1>Report</h1>
+<table><caption>Quarterly numbers</caption><thead><tr><th>Quarter</th><th>Revenue</th></tr></thead>
+  <tbody><tr><td>Q1</td><td>1,200 EUR</td></tr><tr><td>Q2</td><td><button>Edit</button></td></tr><tr><td></td><td>   </td></tr></tbody></table>
+<table><tr><td>Uncaptioned cell</td></tr></table>
+<h2>Lists</h2>
+<ul><li>First item text</li><li><a href="#i2">Second item link</a></li><li></li></ul>
+<ol><li>Ordered one<ul><li>Nested bullet</li></ul></li></ol>
+<h2>Drawing</h2>
+<svg width="200" height="80" viewBox="0 0 200 80" id="chart">
+  <title>Sales chart</title>
+  <g class="bars"><rect x="10" y="10" width="20" height="60"/><rect x="40" y="30" width="20" height="40"><title>Bar two</title></rect></g>
+  <circle cx="100" cy="40" r="20"/><text x="130" y="45">Label text</text>
+  <foreignObject x="150" y="5" width="45" height="30"><div>FO div</div></foreignObject>
+</svg>
+<svg width="30" height="30" role="img" aria-label="Status icon"><circle cx="15" cy="15" r="10"/></svg>
+<h2>Pictures</h2>
+<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="A tiny pixel" width="20" height="20">
+<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="20" height="20">
+<picture><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Pictured" width="20" height="20"></picture>
+<video width="40" height="20" aria-label="Clip"></video> <canvas width="20" height="20"></canvas>
+<div role="img" aria-label="Role image">x</div>
+<h2>Hidden things</h2>
+<div class="contents"><p>Inside display contents</p></div>
+<p class="invisible">Invisible paragraph</p><p class="ghost">Transparent paragraph</p><p class="none">Not displayed</p>
+<p hidden>Hidden attribute</p><p aria-hidden="true">Aria hidden paragraph</p><div data-uncommentable><p>Uncommentable zone</p></div>
+<output>42 output</output>
+<p>Mixed <span hidden>secret</span> visible <span aria-hidden="true">aria</span> words</p>
+<h3>   </h3><h3>!!!</h3><p>After empty headings</p>
+<h4><span>Nested <b>heading</b> parts</span></h4>
+</main>
+</body></html>
